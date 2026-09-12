@@ -1,0 +1,15 @@
+{
+  "case_id": "CARDIO-CASE-01",
+  "name": "Acute Anterior STEMI Post-PCI",
+  "text": "DISCHARGE SUMMARY\nPatient: Ramesh Kumar, 62M. MRN: MRN-2024-001.\nAdmitted: 01/09/2026. Discharged: 05/09/2026.\nDiagnosis: Acute Anterior Wall STEMI, CAD-Triple Vessel Disease.\nProcedures: Primary PCI to LAD with 3.0x38mm Drug-Eluting Stent (DES) via Right Radial Artery. Post-procedure TIMI 3 flow restored.\n2D Echo: LVEF 45%, anterior wall hypokinesia.\nDischarge Meds:\n1. Tab. Ecosprin 150mg OD - Oral\n2. Tab. Brilinta 90mg BD - Oral\n3. Tab. Atorva 80mg HS - Oral\n4. Tab. Metolar XR 50mg OD - Oral\n5. Tab. Ramistar 2.5mg OD - Oral\nFollow-up: Review in OPD in 2 weeks. Strict DAPT for 12 months.",
+  "expected": {
+    "primary_diagnosis": "STEMI",
+    "procedure_type": "PCI",
+    "vessel": "LAD",
+    "stent": "DES",
+    "medications": ["Aspirin", "Ticagrelor", "Atorvastatin", "Metoprolol", "Ramipril"],
+    "ef_percent": 45,
+    "guideline_dapt": true,
+    "guideline_statin": true
+  }
+}

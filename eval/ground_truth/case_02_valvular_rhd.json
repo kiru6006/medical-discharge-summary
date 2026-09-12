@@ -1,0 +1,10 @@
+{
+  "case_id": "CARDIO-CASE-02",
+  "name": "Rheumatic Heart Disease Severe MS",
+  "text": "DISCHARGE SUMMARY\nPatient: Priya Sharma, 55F. MRN: MRN-2024-015.\nAdmitted: 28/08/2026. Discharged: 02/09/2026.\nDiagnosis: Rheumatic Heart Disease, Severe Mitral Stenosis, Atrial Fibrillation.\nEcho: Severe MS (MVA 0.8 cm2), Left Atrial Enlargement, Moderate PAH, LVEF 55%.\nDischarge Meds:\n1. Tab. Acitrom 2mg OD - Oral\n2. Tab. Lanoxin 0.25mg OD - Oral\n3. Tab. Dytor 20mg OD - Oral\n4. Tab. Aldactone 25mg OD - Oral\nFollow-up: PT/INR monitoring target 2.0-3.0.",
+  "expected": {
+    "primary_diagnosis": "Mitral Stenosis",
+    "medications": ["Nicoumalone", "Digoxin", "Torsemide", "Spironolactone"],
+    "ef_percent": 55
+  }
+}

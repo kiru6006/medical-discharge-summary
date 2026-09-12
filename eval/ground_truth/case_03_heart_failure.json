@@ -1,0 +1,10 @@
+{
+  "case_id": "CARDIO-CASE-03",
+  "name": "Decompensated Heart Failure",
+  "text": "DISCHARGE SUMMARY\nPatient: Ahmed Khan, 71M. MRN: MRN-2024-023.\nDiagnosis: Ischemic Cardiomyopathy, Acute Decompensated Heart Failure (NYHA Class III).\nEcho: Dilated LV, Global hypokinesia, LVEF 30%.\nDischarge Meds:\n1. Tab. Dytor 20mg OD - Oral\n2. Tab. Aldactone 25mg OD - Oral\n3. Tab. Cardivas 3.125mg BD - Oral\n4. Tab. Ramistar 2.5mg OD - Oral\n5. Tab. Forxiga 10mg OD - Oral",
+  "expected": {
+    "primary_diagnosis": "Heart Failure",
+    "medications": ["Torsemide", "Spironolactone", "Carvedilol", "Ramipril", "Dapagliflozin"],
+    "ef_percent": 30
+  }
+}

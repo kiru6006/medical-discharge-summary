@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Application Data & Storage
+data/cardio.db*
+data/documents/*
+data/exports/*
+!data/documents/.gitkeep
+!data/exports/.gitkeep
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# OS & Archives
+.DS_Store
+Thumbs.db
+*.zip
+

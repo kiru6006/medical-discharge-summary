@@ -1,0 +1,197 @@
+import {
+  Patient,
+  PatientRegisterRequest,
+  PatientRegisterResponse,
+  Encounter,
+  DocumentItem,
+  ExaminationFindings,
+  MedicalHistory,
+  Medication,
+  MedicationDiff,
+  TimelineEvent,
+  DischargeSummary,
+  SummarySection,
+  VerifyFlagResponse,
+  AuditLog,
+  PaginatedResponse,
+} from "../types";
+
+const BASE_URL = "/api/v1";
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE_URL}${url}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...options?.headers,
+    },
+    ...options,
+  });
+
+  if (!response.ok) {
+    let errorDetail = "An unexpected error occurred";
+    try {
+      const errJson = await response.json();
+      errorDetail = errJson.detail || errJson.message || errorDetail;
+    } catch {
+      errorDetail = response.statusText;
+    }
+    throw new Error(errorDetail);
+  }
+
+  // Handle 204 No Content
+  if (response.status === 204) {
+    return {} as T;
+  }
+
+  return response.json();
+}
+
+export const api = {
+  // Patients
+  getPatients: (search?: string, page = 1, pageSize = 20) => {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (search) params.append("search", search);
+    return request<PaginatedResponse<Patient>>(`/patients?${params.toString()}`);
+  },
+
+  getPatient: (mrn: string) => request<Patient>(`/patients/${mrn}`),
+
+  registerPatient: (data: PatientRegisterRequest) =>
+    request<PatientRegisterResponse>("/patients/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getExternalRecords: (mrn: string) =>
+    request<DocumentItem[]>(`/patients/${mrn}/external-records`),
+
+  getMedicalHistory: (mrn: string) =>
+    request<MedicalHistory>(`/patients/${mrn}/medical-history`),
+
+  getPatientEncounters: (mrn: string) =>
+    request<PaginatedResponse<Encounter>>(`/patients/${mrn}/encounters`),
+
+  getPatientTimeline: (mrn: string) =>
+    request<TimelineEvent[]>(`/patients/${mrn}/timeline`),
+
+  getPatientCurrentMeds: (mrn: string) =>
+    request<Medication[]>(`/patients/${mrn}/medications/current`),
+
+  // Encounters
+  getEncounter: (id: number) => request<Encounter>(`/encounters/${id}`),
+
+  getEncounterDocuments: (id: number) =>
+    request<DocumentItem[]>(`/encounters/${id}/documents`),
+
+  getEncounterMedications: (id: number) =>
+    request<Medication[]>(`/encounters/${id}/medications`),
+
+  getEncounterTimeline: (id: number) =>
+    request<TimelineEvent[]>(`/encounters/${id}/timeline`),
+
+  // Physical Examination Findings
+  getExaminationFindings: (encounterId: number) =>
+    request<ExaminationFindings | null>(`/encounters/${encounterId}/examination`),
+
+  saveExaminationFindings: (encounterId: number, data: Partial<ExaminationFindings>) =>
+    request<ExaminationFindings>(`/encounters/${encounterId}/examination`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  // Documents
+  uploadDocument: async (
+    encounterId: number,
+    file: File,
+    documentType?: string,
+    sourceHospital?: string,
+    documentDate?: string,
+    isExternal: boolean = false
+  ) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (documentType) formData.append("document_type", documentType);
+    if (sourceHospital) formData.append("source_hospital", sourceHospital);
+    if (documentDate) formData.append("document_date", documentDate);
+    formData.append("is_external", String(isExternal));
+
+    const res = await fetch(`${BASE_URL}/encounters/${encounterId}/documents/upload`, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.detail || "Document upload failed");
+    }
+    return res.json() as Promise<DocumentItem>;
+  },
+
+  deleteDocument: (id: number) =>
+    request<void>(`/documents/${id}`, { method: "DELETE" }),
+
+  // Summaries
+  generateSummary: (encounterId: number, documentIds: number[] = [], regenerate = false) =>
+    request<{ summary_id: number; version: number; status: string; summary_type: string; sections: SummarySection[] }>(
+      `/encounters/${encounterId}/summary/generate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ encounter_id: encounterId, document_ids: documentIds, regenerate }),
+      }
+    ),
+
+  generateConsultationSummary: (encounterId: number, documentIds: number[] = [], regenerate = false) =>
+    request<{ summary_id: number; version: number; status: string; summary_type: string; sections: SummarySection[] }>(
+      `/encounters/${encounterId}/consultation-summary/generate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ encounter_id: encounterId, document_ids: documentIds, regenerate }),
+      }
+    ),
+
+  getSummary: (id: number) => request<DischargeSummary>(`/summaries/${id}`),
+
+  updateSummarySection: (summaryId: number, sectionKey: string, content: string) =>
+    request<SummarySection>(`/summaries/${summaryId}/sections/${sectionKey}`, {
+      method: "PATCH",
+      body: JSON.stringify({ content }),
+    }),
+
+  verifySummaryFlag: (
+    summaryId: number,
+    sectionKey: string,
+    flagText: string,
+    resolutionNote?: string
+  ) =>
+    request<VerifyFlagResponse>(`/summaries/${summaryId}/sections/${sectionKey}/verify-flag`, {
+      method: "POST",
+      body: JSON.stringify({ flag_text: flagText, resolution_note: resolutionNote }),
+    }),
+
+  approveSummary: (summaryId: number, approvedBy = "Dr. K. S. Sharma") =>
+    request<DischargeSummary>(`/summaries/${summaryId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ approved_by: approvedBy }),
+    }),
+
+  getSummaryPdfUrl: (summaryId: number) => `${BASE_URL}/summaries/${summaryId}/export/pdf`,
+
+  // Medications
+  updateMedication: (id: number, data: Partial<Medication>) =>
+    request<Medication>(`/medications/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  compareMedications: (mrn: string, currentEncounterId: number, prevEncounterId: number) =>
+    request<MedicationDiff>(
+      `/patients/${mrn}/medications/diff?encounter_current=${currentEncounterId}&encounter_previous=${prevEncounterId}`
+    ),
+
+  // Audit
+  getAuditLogs: (page = 1, pageSize = 50) =>
+    request<PaginatedResponse<AuditLog>>(`/audit-logs?page=${page}&page_size=${pageSize}`),
+
+  getAuditSummary: () => request<any>(`/audit-logs/summary`),
+};
+
