@@ -1,6 +1,6 @@
 # UI Specification — React Frontend
 
-> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
+> **Status:** FINALIZED — v2.5 (Category Mapping, Hospital Source Detection & Doctor Confirmation Gate)
 > **Framework:** React 18 + TypeScript + Vite
 > **Components:** shadcn/ui + Tailwind CSS
 > **State:** Zustand (stores) + TanStack Query (server state)
@@ -268,4 +268,34 @@ interface SummaryState {
   restoreOriginalSection: (sectionKey: string) => Promise<void>;
 }
 ```
+
+---
+
+## 7. NEW in v2.5 — Extraction Review Modal, Hospital Provenance & Category Completeness Dashboard
+
+### 7.1 Extraction Review Modal (`ExtractionReviewModal.tsx`)
+- **Trigger**: Opens automatically after document upload/extraction, or via "Review Extracted Data" buttons in `DocumentList.tsx`.
+- **Category Grouping**: Displays extracted clinical items categorized by target summary cards (`Key Imaging`, `Medications`, `Lab Summary`, `Procedures`, `Diagnoses`).
+- **Permission Actions**:
+  - Checkbox to select/deselect items for inclusion.
+  - **"Accept"** / **"Reject"** buttons per item (with optional rejection note).
+  - **Inline Value Editor**: Allows modifying extracted clinical values directly in place prior to confirmation.
+  - **"Accept All"**: One-click bulk acceptance for all extracted data points in the document.
+
+### 7.2 Category Completeness Dashboard (`CategoryCompletenessDashboard.tsx`)
+- **Location**: Sticky banner immediately above the "Generate Summary" button in `SummaryView.tsx`.
+- **Visual Card Categories**: Displays tiles for all 10 priority card categories with status pills:
+  - 🟢 **Found**: Data extracted from 1+ documents.
+  - 🟡 **Partial**: Minimal data or pending doctor review.
+  - ⚪ **Missing**: No data found (informational, not a hard blocker).
+- **Hospital Provenance Chips**: Displays hospital badges (e.g. `Apollo Chennai (2)`, `SIMS Hospital [External] (1)`) indicating which institutions contributed to each card category.
+
+### 7.3 Hospital Source Tags & Interactive Popover (`HospitalSourceTag.tsx`)
+- **Visual Badges**:
+  - `[🏥 Apollo Hospitals, Chennai]` (Blue badge for Home Hospital).
+  - `[🏢 SIMS Hospital (External)]` (Purple badge for External Facility).
+- **Popover**: Clicking any hospital chip displays facility metadata (City, Type, Detection Method, Date of Investigation) and allows changing the hospital source via `POST /documents/:id/set-hospital`.
+
+### 7.4 System Settings & Home Hospital Configuration (`SettingsPage.tsx`)
+- Configurable settings form to set `home_hospital_name` and `home_hospital_city`, defining the default internal facility.
 

@@ -76,6 +76,11 @@ export interface DocumentItem {
   page_count?: number | null;
   document_type?: string | null;
   source_hospital?: string | null;
+  source_hospital_name?: string | null;
+  source_hospital_city?: string | null;
+  source_hospital_type?: string | null;
+  hospital_detection_method?: string | null;
+  hospital_detection_confidence?: number | null;
   document_date?: string | null;
   is_external: boolean;
   ocr_confidence?: number | null;
@@ -86,6 +91,94 @@ export interface DocumentItem {
   extraction_error?: string | null;
   created_at: string;
   raw_text?: string | null;
+  extracted_data_count?: number;
+}
+
+export interface ExtractedData {
+  id: number;
+  document_id: number;
+  data_type: string;
+  data: Record<string, any>;
+  confidence: number;
+  verified_by_doctor: boolean;
+  verified_at?: string | null;
+  original_text_snippet?: string | null;
+  page_number?: number | null;
+  extraction_warnings?: string[] | null;
+  target_category?: string | null;
+  acceptance_status: "pending" | "accepted" | "rejected" | "modified" | string;
+  accepted_at?: string | null;
+  accepted_by?: string | null;
+  rejection_reason?: string | null;
+  created_at: string;
+}
+
+export interface AcceptExtractionRequest {
+  accepted_items: number[];
+  rejected_items: number[];
+  modified_items: Array<{
+    id: number;
+    data?: Record<string, any>;
+    target_category?: string;
+  }>;
+}
+
+export interface AcceptExtractionResponse {
+  document_id: number;
+  accepted_count: number;
+  rejected_count: number;
+  modified_count: number;
+  pending_count: number;
+  message: string;
+}
+
+export interface SetHospitalRequest {
+  hospital_name: string;
+  hospital_city?: string | null;
+  hospital_type?: string | null;
+  is_external?: boolean;
+}
+
+export interface CategoryCompletenessSource {
+  hospital: string;
+  is_external: boolean;
+  document_count: number;
+}
+
+export interface CategoryCompletenessItem {
+  name: string;
+  title: string;
+  priority: "critical" | "high" | "medium" | "standard" | string;
+  format: string;
+  status: "found" | "partial" | "missing" | string;
+  sources: CategoryCompletenessSource[];
+  data_point_count: number;
+}
+
+export interface CategoryCompletenessResponse {
+  encounter_id: number;
+  categories: CategoryCompletenessItem[];
+  ready_to_generate: boolean;
+}
+
+export interface PatientHospitalItem {
+  hospital_name: string;
+  hospital_city?: string | null;
+  hospital_type: string;
+  is_external: boolean;
+  document_count: number;
+  date_range: {
+    earliest?: string | null;
+    latest?: string | null;
+  };
+}
+
+export interface SystemConfig {
+  environment: string;
+  llm_provider: string;
+  storage: string;
+  home_hospital_name: string;
+  home_hospital_city: string;
 }
 
 export interface DocumentDiagnostic {

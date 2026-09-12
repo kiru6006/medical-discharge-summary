@@ -125,13 +125,20 @@ class Document(BaseModel):
     document_date: Mapped[Optional[date]]
     is_external: Mapped[bool] = mapped_column(default=False)
 
+    # NEW in v2.5: Automated Hospital Source Detection fields
+    source_hospital_name: Mapped[Optional[str]] = mapped_column(String(200))
+    source_hospital_city: Mapped[Optional[str]] = mapped_column(String(100))
+    source_hospital_type: Mapped[Optional[str]] = mapped_column(String(50))  # corporate_chain | medical_college | government | private_clinic | diagnostic_center
+    hospital_detection_method: Mapped[Optional[str]] = mapped_column(String(50))  # regex_header | manual | default_home
+    hospital_detection_confidence: Mapped[Optional[float]] = mapped_column(Float, default=1.0)
+
     raw_text: Mapped[Optional[str]] = mapped_column(Text)  # Full extracted text
     ocr_confidence: Mapped[Optional[float]]  # 0.0 to 1.0 for scanned docs
     extraction_status: Mapped[str] = mapped_column(String(20), default="pending")
     # Status: pending | processing | completed | failed | low_quality
     extraction_error: Mapped[Optional[str]] = mapped_column(Text)
 
-    # NEW in v2.3 / v2.4: Structured tables and extraction audit fields
+    # Structured tables and extraction audit fields
     structured_tables: Mapped[Optional[list]] = mapped_column(JSON)  # Table matrices extracted by pdfplumber
     extraction_method: Mapped[Optional[str]] = mapped_column(String(50))  # pymupdf | pdfplumber | tesseract_ocr | pymupdf+pdfplumber
     extracted_char_count: Mapped[Optional[int]] = mapped_column(Integer, default=0)
@@ -151,7 +158,7 @@ class ExtractedData(BaseModel):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
     data_type: Mapped[str] = mapped_column(String(50), index=True)
     # Types: diagnosis | procedure | medication | lab_result | vital_sign |
-    #        echo_finding | cath_finding | hospital_course_event | follow_up
+    #        echo_finding | cath_finding | hospital_course_event | follow_up | imaging_finding | ecg_finding
     data: Mapped[dict] = mapped_column(JSON)  # Structured extraction per type
     confidence: Mapped[float]  # 0.0 to 1.0
     verified_by_doctor: Mapped[bool] = mapped_column(default=False)
@@ -161,6 +168,17 @@ class ExtractedData(BaseModel):
 
     # NEW in v2.3 / v2.4: Deterministic validation warnings
     extraction_warnings: Mapped[Optional[list]] = mapped_column(JSON)  # Array of sanity check and range warnings
+
+    # NEW in v2.5: Category Mapping & Doctor Confirmation Gate
+    target_category: Mapped[Optional[str]] = mapped_column(String(100), index=True)
+    # Target summary card: key_imaging | lab_summary | critical_labs | procedures |
+    #                      medications | primary_diagnosis | secondary_diagnoses |
+    #                      comorbidities | hospital_course | follow_up_plan | condition
+    acceptance_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # Status: pending | accepted | rejected | modified
+    accepted_at: Mapped[Optional[datetime]]
+    accepted_by: Mapped[Optional[str]] = mapped_column(String(200))
+    rejection_reason: Mapped[Optional[str]] = mapped_column(Text)
 
     # Relationships
     document: Mapped["Document"] = relationship(back_populates="extracted_data")
@@ -531,3 +549,85 @@ Standard panel checklist used by Node 3.5 to determine `missing_expected_tests`:
 - **Coagulation:** `PT`, `INR`, `aPTT`
 - **Metabolic & Lipid:** `Fasting Glucose`, `HbA1c`, `Total Cholesterol`, `LDL`, `HDL`, `Triglycerides`
 - **Liver & Thyroid:** `AST`, `ALT`, `TSH`
+
+---
+
+## 6. System Configuration Model (`SystemSetting`)
+
+```python
+class SystemSetting(BaseModel):
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    value: Mapped[str] = mapped_column(Text)
+    description: Mapped[Optional[str]] = mapped_column(String(255))
+```
+
+---
+
+## 7. NEW in v2.5 — Category Mapping Configuration (`app/config/data_category_mapping.py`)
+
+### 7.1 Category Mapping Registry (`DOCUMENT_DATA_TYPE_CATEGORY_MAP`)
+
+| Document Type | Extracted Data Type | Maps To Category/Card | Priority | Format |
+|---|---|---|---|---|
+| `lab_report` | `lab_result` | `lab_summary` (+ `critical_labs` if abnormal) | 🟡 MEDIUM / 🔴 CRITICAL | table |
+| `echo_report` | `echo_finding` | `key_imaging` | 🟠 HIGH | structured_form |
+| `echo_report` | `vital_sign` | `condition` / timeline | 🟢 STANDARD | text |
+| `cath_report` | `cath_finding` | `key_imaging` | 🟠 HIGH | structured_form |
+| `cath_report` | `procedure` | `procedures` | 🟠 HIGH | text |
+| `discharge_summary` | `diagnosis` | `primary_diagnosis` / `secondary_diagnoses` | 🔴 CRITICAL | text |
+| `discharge_summary` | `procedure` | `procedures` | 🟠 HIGH | text |
+| `discharge_summary` | `medication` | `medications` | 🔴 CRITICAL | table |
+| `discharge_summary` | `lab_result` | `lab_summary` | 🟡 MEDIUM | table |
+| `discharge_summary` | `vital_sign` | `condition` | 🟢 STANDARD | text |
+| `discharge_summary` | `hospital_course_event` | `hospital_course` | 🟡 MEDIUM | text |
+| `discharge_summary` | `follow_up` | `follow_up_plan` | 🟢 STANDARD | text |
+| `discharge_summary` | `echo_finding` | `key_imaging` | 🟠 HIGH | structured_form |
+| `discharge_summary` | `cath_finding` | `key_imaging` | 🟠 HIGH | structured_form |
+| `prescription` | `medication` | `medications` | 🔴 CRITICAL | table |
+| `progress_note` | `vital_sign` | `condition` | 🟢 STANDARD | text |
+| `progress_note` | `medication` | `medications` | 🔴 CRITICAL | table |
+| `progress_note` | `hospital_course_event` | `hospital_course` | 🟡 MEDIUM | text |
+| `progress_note` | `lab_result` | `lab_summary` | 🟡 MEDIUM | table |
+| `operative_note` | `procedure` | `procedures` | 🟠 HIGH | text |
+| `operative_note` | `diagnosis` | `primary_diagnosis` / `secondary_diagnoses` | 🔴 CRITICAL | text |
+| `operative_note` | `medication` | `medications` | 🔴 CRITICAL | table |
+| `referral_letter` | `diagnosis` | `comorbidities` | 🟠 HIGH | text |
+| `referral_letter` | `medication` | `medications` | 🔴 CRITICAL | table |
+| `referral_letter` | `follow_up` | `follow_up_plan` | 🟢 STANDARD | text |
+| `imaging_report` | `imaging_finding` | `key_imaging` | 🟠 HIGH | structured_form |
+| `ecg_report` | `ecg_finding` | `key_imaging` | 🟠 HIGH | structured_form |
+
+### 7.2 Doctor Confirmation Gate Schemas
+
+```python
+class AcceptExtractionItem(BaseModel):
+    id: int
+    action: Literal["accept", "reject", "modify"]
+    new_value: Optional[dict] = None
+    rejection_reason: Optional[str] = None
+
+class AcceptExtractionRequest(BaseModel):
+    accepted_items: list[int] = []
+    rejected_items: list[int] = []
+    modified_items: list[dict] = []  # [{"id": 1, "new_value": {...}}]
+
+class CategoryCompletenessSource(BaseModel):
+    hospital: str
+    is_external: bool
+    document_count: int
+
+class CategoryCompletenessItem(BaseModel):
+    name: str  # card key e.g. "key_imaging", "medications"
+    title: str
+    priority: str  # critical | high | medium | standard
+    status: Literal["found", "partial", "missing"]
+    sources: list[CategoryCompletenessSource] = []
+    data_point_count: int = 0
+
+class CategoryCompletenessResponse(BaseModel):
+    encounter_id: int
+    categories: list[CategoryCompletenessItem]
+    ready_to_generate: bool
+```

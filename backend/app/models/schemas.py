@@ -220,6 +220,11 @@ class DocumentResponse(BaseSchema):
     page_count: Optional[int] = None
     document_type: Optional[str] = None
     source_hospital: Optional[str] = None
+    source_hospital_name: Optional[str] = None
+    source_hospital_city: Optional[str] = None
+    source_hospital_type: Optional[str] = None
+    hospital_detection_method: Optional[str] = None
+    hospital_detection_confidence: Optional[float] = 1.0
     document_date: Optional[date] = None
     is_external: bool = False
     ocr_confidence: Optional[float] = None
@@ -240,6 +245,11 @@ class DocumentUploadResponse(BaseSchema):
     ocr_confidence: Optional[float] = None
     is_external: bool = False
     source_hospital: Optional[str] = None
+    source_hospital_name: Optional[str] = None
+    source_hospital_city: Optional[str] = None
+    source_hospital_type: Optional[str] = None
+    hospital_detection_method: Optional[str] = None
+    hospital_detection_confidence: Optional[float] = 1.0
     document_date: Optional[date] = None
     extraction_status: str
     extraction_method: Optional[str] = None
@@ -251,13 +261,84 @@ class DocumentUploadResponse(BaseSchema):
     message: str
 
 
-
-
 class DocumentDetailResponse(DocumentResponse):
     raw_text: Optional[str] = None
     structured_tables: Optional[list[Any]] = None
     extraction_attempts: Optional[list[Any]] = None
     extracted_data_count: int = 0
+
+
+class SetHospitalRequest(BaseSchema):
+    hospital_name: str
+    hospital_city: Optional[str] = None
+    hospital_type: Optional[str] = "corporate_chain"
+    is_external: bool = True
+
+
+class AcceptExtractionItem(BaseSchema):
+    id: int
+    action: str  # accept | reject | modify
+    new_value: Optional[dict[str, Any]] = None
+    rejection_reason: Optional[str] = None
+
+
+class AcceptExtractionRequest(BaseSchema):
+    accepted_items: list[int] = []
+    rejected_items: list[int] = []
+    modified_items: list[dict[str, Any]] = []
+
+
+class AcceptExtractionResponse(BaseSchema):
+    document_id: int
+    accepted_count: int
+    rejected_count: int
+    modified_count: int
+    pending_count: int
+    message: str
+
+
+class CategoryCompletenessSource(BaseSchema):
+    hospital: str
+    is_external: bool
+    document_count: int
+
+
+class CategoryCompletenessItem(BaseSchema):
+    name: str  # card key e.g. "key_imaging", "medications"
+    title: str
+    priority: str  # critical | high | medium | standard
+    format: str = "text"
+    status: str  # found | partial | missing
+    sources: list[CategoryCompletenessSource] = []
+    data_point_count: int = 0
+
+
+class CategoryCompletenessResponse(BaseSchema):
+    encounter_id: int
+    categories: list[CategoryCompletenessItem]
+    ready_to_generate: bool
+
+
+class PatientHospitalItem(BaseSchema):
+    hospital_name: str
+    hospital_city: Optional[str] = None
+    hospital_type: str = "corporate_chain"
+    is_external: bool = False
+    document_count: int = 0
+    date_range: dict[str, Optional[str]] = Field(default_factory=dict)
+
+
+class SystemConfigResponse(BaseSchema):
+    environment: str = "local"
+    llm_provider: str = "anthropic"
+    storage: str = "local"
+    home_hospital_name: str = "Apollo Hospitals"
+    home_hospital_city: str = "Chennai"
+
+
+class SystemConfigUpdate(BaseSchema):
+    home_hospital_name: Optional[str] = None
+    home_hospital_city: Optional[str] = None
 
 
 class DocumentDiagnosticResponse(BaseSchema):
@@ -326,6 +407,7 @@ class LabResultItem(BaseSchema):
     clinical_significance: str = "normal"  # normal | borderline | abnormal | critical
     confidence: float = 1.0
     source_document_id: Optional[int] = None
+
 class LabSummaryResponse(BaseSchema):
     encounter_id: int
     categories: Dict[str, List[LabResultItem]] = Field(default_factory=dict)
@@ -355,6 +437,11 @@ class ExtractedDataResponse(BaseSchema):
     original_text_snippet: Optional[str] = None
     page_number: Optional[int] = None
     extraction_warnings: Optional[list[str]] = None
+    target_category: Optional[str] = None
+    acceptance_status: str = "pending"
+    accepted_at: Optional[datetime] = None
+    accepted_by: Optional[str] = None
+    rejection_reason: Optional[str] = None
     created_at: datetime
 
 

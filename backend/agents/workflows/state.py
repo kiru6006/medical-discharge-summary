@@ -7,6 +7,11 @@ class ExtractedItem(TypedDict, total=False):
     confidence: float
     original_text_snippet: Optional[str]
     page_number: Optional[int]
+    target_category: Optional[str]
+    source_document_id: Optional[int]
+    source_hospital: Optional[str]
+    is_external: Optional[bool]
+    acceptance_status: Optional[str]
 
 
 class SummarySectionDraft(TypedDict, total=False):

@@ -16,6 +16,7 @@ from app.models.schemas import (
     DocumentResponse,
     MedicationResponse,
     MedicalHistoryResponse,
+    PatientHospitalItem,
     PaginatedResponse,
 )
 from app.services.audit_service import AuditService
@@ -272,3 +273,52 @@ class PatientService:
             baseline_medications=baseline_meds,
             external_documents_count=ext_count,
         )
+
+    def get_patient_hospitals(self, mrn: str) -> list[PatientHospitalItem]:
+        """Aggregate unique hospital sources and date ranges for a patient."""
+        patient = self.repo.get_by_mrn(mrn)
+        if not patient:
+            raise HTTPException(status_code=404, detail=f"Patient with MRN '{mrn}' not found")
+
+        stmt = (
+            select(Document)
+            .join(Encounter, Document.encounter_id == Encounter.id)
+            .where(
+                Encounter.patient_id == patient.id,
+                Document.is_deleted == False
+            )
+        )
+        docs = list(self.db.execute(stmt).scalars().all())
+
+        hospitals_map: dict[str, dict[str, Any]] = {}
+        for d in docs:
+            h_name = d.source_hospital_name or d.source_hospital or "Home Hospital"
+            if h_name not in hospitals_map:
+                hospitals_map[h_name] = {
+                    "hospital_name": h_name,
+                    "hospital_city": d.source_hospital_city,
+                    "hospital_type": d.source_hospital_type or "corporate_chain",
+                    "is_external": d.is_external,
+                    "document_count": 0,
+                    "dates": []
+                }
+            hospitals_map[h_name]["document_count"] += 1
+            if d.document_date:
+                hospitals_map[h_name]["dates"].append(d.document_date.isoformat())
+
+        result = []
+        for h in hospitals_map.values():
+            sorted_dates = sorted(h["dates"]) if h["dates"] else []
+            earliest = sorted_dates[0] if sorted_dates else None
+            latest = sorted_dates[-1] if sorted_dates else None
+            result.append(PatientHospitalItem(
+                hospital_name=h["hospital_name"],
+                hospital_city=h["hospital_city"],
+                hospital_type=h["hospital_type"],
+                is_external=h["is_external"],
+                document_count=h["document_count"],
+                date_range={"earliest": earliest, "latest": latest}
+            ))
+
+        return result
+

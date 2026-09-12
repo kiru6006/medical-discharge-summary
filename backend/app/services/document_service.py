@@ -3,7 +3,7 @@ import re
 import string
 import time
 from pathlib import Path
-from datetime import date
+from datetime import date, datetime
 from typing import Optional, Tuple, List, Dict, Any
 from fastapi import UploadFile, HTTPException
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ except ImportError:
 from app.config import settings
 from app.repositories.document_repo import DocumentRepository
 from app.repositories.encounter_repo import EncounterRepository
+from app.models.db import Document, ExtractedData, SystemSetting
 from app.models.schemas import (
     DocumentResponse,
     DocumentDetailResponse,
@@ -30,8 +31,15 @@ from app.models.schemas import (
     DocumentDiagnosticResponse,
     PipelineStatusResponse,
     PipelineDocumentStatus,
+    AcceptExtractionRequest,
+    AcceptExtractionResponse,
+    SetHospitalRequest,
+    ExtractedDataResponse,
 )
 from app.services.audit_service import AuditService
+from app.services.hospital_detector import detect_hospital_source
+from app.config.data_category_mapping import resolve_target_category
+from agents.nodes.node_03_extract import _extract_via_rules
 
 ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20MB
@@ -52,6 +60,11 @@ class DocumentService:
         self.repo = DocumentRepository(db)
         self.encounter_repo = EncounterRepository(db)
         self.audit = AuditService(db)
+
+    def _get_home_hospital_config(self) -> Tuple[str, str]:
+        name_s = self.db.query(SystemSetting).filter_by(key="home_hospital_name").first()
+        city_s = self.db.query(SystemSetting).filter_by(key="home_hospital_city").first()
+        return (name_s.value if name_s else "Apollo Hospitals"), (city_s.value if city_s else "Chennai")
 
     def upload_document(
         self,
@@ -114,6 +127,21 @@ class DocumentService:
         # Run extraction & verification
         extraction_res = self._process_and_verify_document(file_path, file_type, filename)
 
+        # Hospital source detection
+        home_hosp_name, home_hosp_city = self._get_home_hospital_config()
+        detection = detect_hospital_source(
+            raw_text=extraction_res["raw_text"],
+            home_hospital_name=home_hosp_name,
+            home_hospital_city=home_hosp_city
+        )
+
+        final_hospital_name = source_hospital if source_hospital else detection.get("hospital_name")
+        final_hospital_city = detection.get("hospital_city")
+        final_hospital_type = detection.get("hospital_type")
+        detection_method = "manual_entry" if source_hospital else detection.get("detection_method")
+        detection_confidence = 1.0 if source_hospital else detection.get("confidence", 0.9)
+        final_is_external = is_external or detection.get("is_external", False)
+
         updated_doc = self.repo.update_extraction_status(
             document_id=doc_record.id,
             status=extraction_res["status"],
@@ -126,7 +154,24 @@ class DocumentService:
             extraction_method=extraction_res.get("extraction_method"),
             extracted_char_count=extraction_res.get("extracted_char_count", 0),
             extraction_attempts=extraction_res.get("attempts", []),
+            source_hospital=final_hospital_name,
+            source_hospital_name=final_hospital_name,
+            source_hospital_city=final_hospital_city,
+            source_hospital_type=final_hospital_type,
+            hospital_detection_method=detection_method,
+            hospital_detection_confidence=detection_confidence,
+            is_external=final_is_external,
         )
+
+        # Auto-extract and persist data points into ExtractedData table
+        created_records = []
+        if extraction_res["status"] in ("completed", "low_quality"):
+            created_records = self._extract_and_persist_data(
+                doc_id=updated_doc.id,
+                doc_type=updated_doc.document_type or "discharge_summary",
+                raw_text=extraction_res["raw_text"],
+                structured_tables=extraction_res.get("structured_tables")
+            )
 
         # Audit log
         self.audit.log(
@@ -134,14 +179,17 @@ class DocumentService:
             action="upload",
             entity_type="document",
             entity_id=updated_doc.id,
-            description=f"Uploaded {'external ' if is_external else ''}document '{filename}' for encounter {encounter_id} ({extraction_res['status']})",
+            description=f"Uploaded {'external ' if final_is_external else ''}document '{filename}' for encounter {encounter_id} ({extraction_res['status']}) - Source: {final_hospital_name}",
             extra_metadata={
                 "file_size_bytes": file_size,
                 "page_count": extraction_res["page_count"],
                 "ocr_confidence": extraction_res["ocr_confidence"],
-                "is_external": is_external,
+                "is_external": final_is_external,
+                "source_hospital_name": final_hospital_name,
+                "hospital_detection_method": detection_method,
                 "extraction_method": extraction_res.get("extraction_method"),
                 "extracted_char_count": extraction_res.get("extracted_char_count", 0),
+                "extracted_data_points": len(created_records),
             }
         )
 
@@ -154,12 +202,17 @@ class DocumentService:
             ocr_confidence=updated_doc.ocr_confidence,
             is_external=updated_doc.is_external,
             source_hospital=updated_doc.source_hospital,
+            source_hospital_name=updated_doc.source_hospital_name,
+            source_hospital_city=updated_doc.source_hospital_city,
+            source_hospital_type=updated_doc.source_hospital_type,
+            hospital_detection_method=updated_doc.hospital_detection_method,
+            hospital_detection_confidence=updated_doc.hospital_detection_confidence,
             document_date=updated_doc.document_date,
             extraction_status=updated_doc.extraction_status,
             extraction_method=updated_doc.extraction_method,
             extracted_char_count=updated_doc.extracted_char_count or 0,
             raw_text=updated_doc.raw_text,
-            extracted_data_count=0,
+            extracted_data_count=len(created_records),
             extraction_warnings_count=len(extraction_res.get("warnings", [])),
             extraction_warnings=extraction_res.get("warnings", []),
             message=f"Document processed with status: {updated_doc.extraction_status}",
@@ -176,6 +229,19 @@ class DocumentService:
 
         extraction_res = self._process_and_verify_document(abs_path, doc.file_type, doc.file_name)
 
+        home_hosp_name, home_hosp_city = self._get_home_hospital_config()
+        detection = detect_hospital_source(
+            raw_text=extraction_res["raw_text"],
+            home_hospital_name=home_hosp_name,
+            home_hospital_city=home_hosp_city
+        )
+
+        final_hospital_name = doc.source_hospital_name or detection.get("hospital_name")
+        final_hospital_city = doc.source_hospital_city or detection.get("hospital_city")
+        final_hospital_type = doc.source_hospital_type or detection.get("hospital_type")
+        detection_method = doc.hospital_detection_method or detection.get("detection_method")
+        detection_confidence = doc.hospital_detection_confidence or detection.get("confidence", 0.9)
+
         updated_doc = self.repo.update_extraction_status(
             document_id=doc.id,
             status=extraction_res["status"],
@@ -187,7 +253,22 @@ class DocumentService:
             extraction_method=extraction_res.get("extraction_method"),
             extracted_char_count=extraction_res.get("extracted_char_count", 0),
             extraction_attempts=extraction_res.get("attempts", []),
+            source_hospital=final_hospital_name,
+            source_hospital_name=final_hospital_name,
+            source_hospital_city=final_hospital_city,
+            source_hospital_type=final_hospital_type,
+            hospital_detection_method=detection_method,
+            hospital_detection_confidence=detection_confidence,
         )
+
+        created_records = []
+        if extraction_res["status"] in ("completed", "low_quality"):
+            created_records = self._extract_and_persist_data(
+                doc_id=updated_doc.id,
+                doc_type=updated_doc.document_type or "discharge_summary",
+                raw_text=extraction_res["raw_text"],
+                structured_tables=extraction_res.get("structured_tables")
+            )
 
         self.audit.log(
             actor=actor,
@@ -206,16 +287,193 @@ class DocumentService:
             ocr_confidence=updated_doc.ocr_confidence,
             is_external=updated_doc.is_external,
             source_hospital=updated_doc.source_hospital,
+            source_hospital_name=updated_doc.source_hospital_name,
+            source_hospital_city=updated_doc.source_hospital_city,
+            source_hospital_type=updated_doc.source_hospital_type,
+            hospital_detection_method=updated_doc.hospital_detection_method,
+            hospital_detection_confidence=updated_doc.hospital_detection_confidence,
             document_date=updated_doc.document_date,
             extraction_status=updated_doc.extraction_status,
             extraction_method=updated_doc.extraction_method,
             extracted_char_count=updated_doc.extracted_char_count or 0,
             raw_text=updated_doc.raw_text,
-            extracted_data_count=len(updated_doc.extracted_data) if updated_doc.extracted_data else 0,
+            extracted_data_count=len(created_records),
             extraction_warnings_count=len(extraction_res.get("warnings", [])),
             extraction_warnings=extraction_res.get("warnings", []),
             message=f"Document re-extracted with status: {updated_doc.extraction_status}",
         )
+
+    def _extract_and_persist_data(
+        self,
+        doc_id: int,
+        doc_type: str,
+        raw_text: str,
+        structured_tables: Optional[list] = None
+    ) -> list[ExtractedData]:
+        """Extract clinical facts via rule/LLM engine and persist to ExtractedData with target_category."""
+        # Clean existing pending/unverified items to allow fresh mapping
+        existing = self.db.query(ExtractedData).filter(
+            ExtractedData.document_id == doc_id,
+            ExtractedData.acceptance_status == "pending"
+        ).all()
+        for ex in existing:
+            self.db.delete(ex)
+        self.db.commit()
+
+        extracted_dict = _extract_via_rules(raw_text, doc_type or "discharge_summary")
+        created_records: list[ExtractedData] = []
+
+        if extracted_dict:
+            for key, items in extracted_dict.items():
+                if not items:
+                    continue
+                if isinstance(items, list):
+                    for item in items:
+                        target_cat = resolve_target_category(doc_type or "discharge_summary", key, item if isinstance(item, dict) else {})
+                        conf = item.get("confidence", 0.9) if isinstance(item, dict) else 0.9
+                        rec = ExtractedData(
+                            document_id=doc_id,
+                            data_type=key,
+                            data=item if isinstance(item, dict) else {"value": item},
+                            confidence=conf,
+                            page_number=1,
+                            original_text_snippet=str(item)[:250],
+                            target_category=target_cat,
+                            acceptance_status="pending",
+                        )
+                        self.db.add(rec)
+                        created_records.append(rec)
+                elif isinstance(items, dict):
+                    target_cat = resolve_target_category(doc_type or "discharge_summary", key, items)
+                    conf = items.get("confidence", 0.9)
+                    rec = ExtractedData(
+                        document_id=doc_id,
+                        data_type=key,
+                        data=items,
+                        confidence=conf,
+                        page_number=1,
+                        original_text_snippet=str(items)[:250],
+                        target_category=target_cat,
+                        acceptance_status="pending",
+                    )
+                    self.db.add(rec)
+                    created_records.append(rec)
+
+        self.db.commit()
+        for r in created_records:
+            self.db.refresh(r)
+        return created_records
+
+    def accept_extraction(
+        self,
+        document_id: int,
+        request: AcceptExtractionRequest,
+        actor: str = "Dr. K. S. Sharma"
+    ) -> AcceptExtractionResponse:
+        """Process doctor approval/modification/rejection of extracted data points."""
+        doc = self.repo.get_by_id(document_id)
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Document {document_id} not found")
+
+        records = self.db.query(ExtractedData).filter(
+            ExtractedData.document_id == document_id,
+            ExtractedData.is_deleted == False
+        ).all()
+        rec_map = {r.id: r for r in records}
+
+        now = datetime.utcnow()
+        accepted_cnt = 0
+        rejected_cnt = 0
+        modified_cnt = 0
+
+        # Accepted
+        for item_id in request.accepted_items:
+            if item_id in rec_map:
+                rec_map[item_id].acceptance_status = "accepted"
+                rec_map[item_id].accepted_at = now
+                rec_map[item_id].accepted_by = actor
+                accepted_cnt += 1
+
+        # Rejected
+        for item_id in request.rejected_items:
+            if item_id in rec_map:
+                rec_map[item_id].acceptance_status = "rejected"
+                rec_map[item_id].accepted_at = now
+                rec_map[item_id].accepted_by = actor
+                rejected_cnt += 1
+
+        # Modified
+        for mod in request.modified_items:
+            item_id = mod.get("id")
+            if item_id in rec_map:
+                rec = rec_map[item_id]
+                rec.acceptance_status = "modified"
+                if "data" in mod and isinstance(mod["data"], dict):
+                    rec.data = mod["data"]
+                if "target_category" in mod and mod["target_category"]:
+                    rec.target_category = mod["target_category"]
+                rec.accepted_at = now
+                rec.accepted_by = actor
+                modified_cnt += 1
+
+        self.db.commit()
+
+        # Count remaining pending
+        pending_cnt = sum(1 for r in records if r.acceptance_status == "pending")
+
+        self.audit.log(
+            actor=actor,
+            action="accept_extraction",
+            entity_type="document",
+            entity_id=document_id,
+            description=f"Reviewed extractions for document {document_id}: {accepted_cnt} accepted, {modified_cnt} modified, {rejected_cnt} rejected, {pending_cnt} pending"
+        )
+
+        return AcceptExtractionResponse(
+            document_id=document_id,
+            accepted_count=accepted_cnt,
+            rejected_count=rejected_cnt,
+            modified_count=modified_cnt,
+            pending_count=pending_cnt,
+            message=f"Extraction review saved: {accepted_cnt} accepted, {modified_cnt} modified, {rejected_cnt} rejected."
+        )
+
+    def set_hospital(
+        self,
+        document_id: int,
+        request: SetHospitalRequest,
+        actor: str = "Dr. K. S. Sharma"
+    ) -> DocumentResponse:
+        """Doctor overrides or sets hospital source information."""
+        doc = self.repo.update_hospital_metadata(
+            document_id=document_id,
+            hospital_name=request.hospital_name,
+            hospital_city=request.hospital_city,
+            hospital_type=request.hospital_type or "corporate_chain",
+            is_external=request.is_external,
+            detection_method="doctor_override",
+            confidence=1.0
+        )
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Document {document_id} not found")
+
+        self.audit.log(
+            actor=actor,
+            action="set_hospital",
+            entity_type="document",
+            entity_id=document_id,
+            description=f"Doctor set hospital source for document {document_id} to '{request.hospital_name}' ({'external' if request.is_external else 'home'})"
+        )
+
+        return DocumentResponse.model_validate(doc)
+
+    def get_extracted_data(self, document_id: int) -> list[ExtractedDataResponse]:
+        """Fetch extracted clinical items for a document."""
+        records = self.db.query(ExtractedData).filter(
+            ExtractedData.document_id == document_id,
+            ExtractedData.is_deleted == False
+        ).order_by(ExtractedData.id.asc()).all()
+        return [ExtractedDataResponse.model_validate(r) for r in records]
 
 
 

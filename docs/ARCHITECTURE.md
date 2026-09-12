@@ -1,10 +1,10 @@
 # Cardiology Discharge Summary Agent — Architecture Specification
 
-> **Document Version:** 2.4
+> **Document Version:** 2.5
 > **Last Updated:** 2026-09-12
-> **Status:** FINALIZED (v2.3 Lab Report Pipeline + v2.4 Pipeline Integrity & LLM Grounding)
+> **Status:** FINALIZED (v2.4 Integrity & Grounding + v2.5 Category Mapping, Hospital Detection & Doctor Confirmation Gate)
 > **Reviewed As:** Sr Tech Architect · Sr Solution Architect · Sr Principal Engineer
-> **Changes in v2.4:** Added End-to-End Extraction Verification Gate, Strict LLM Grounding Enforcement, 10 Document Type-Specific Extractor Prompts, Dual Parser Strategy (pdfplumber + PyMuPDF), Node 3.5 Deterministic Lab Validation, and Node 9 Hallucination Detection.
+> **Changes in v2.5:** Added Document-to-Category Auto-Mapping System, Automated Hospital Source Detection & Tagging, and Doctor Confirmation Review Permission Gate prior to summary generation.
 
 ---
 
@@ -17,16 +17,17 @@ Web application that assists cardiologists in generating, reviewing, and approvi
 > **AI is a drafting tool, not a decision-maker.**
 > Cardiologist reviews, corrects, approves every output. System never auto-publishes, auto-diagnoses, or auto-prescribes.
 > **Zero Hallucination Rule:** The LLM must NEVER generate clinical content from training data. All extraction and summary generation is strictly grounded in verified document text. If extraction yields no usable clinical text, the system fails clearly rather than hallucinating.
+> **Doctor Confirmation Gate:** Extracted clinical data must be confirmed/accepted by the doctor before it feeds into summary generation.
 
 ### 1.2 Design Philosophy
 
 - **Web-first:** Runs in any modern browser. No install required.
 - **Local-dev friendly:** `make dev` starts everything. No Docker/Redis/cloud needed for development.
 - **Cloud-ready:** Same codebase deploys to cloud with config change only.
-- **5-click workflow:** Login → Register / Search Patient → Upload/Select Records → Generate Summary → Review + Approve.
+- **5-click workflow:** Login → Register / Search Patient → Upload/Select Records → Review Extraction → Generate Summary → Review + Approve.
 - **Workflow agent, not chatbot:** No conversational UI. Deterministic pipeline with structured outputs.
 - **Audit-complete:** Every AI action, doctor correction, approval logged with before/after state.
-- **Extraction-Before-Generation Gate:** Summary generation is strictly BLOCKED until at least one document has successful, verified extraction.
+- **Extraction-Before-Generation Gate:** Summary generation is strictly BLOCKED until at least one document has successful, verified, and accepted extraction.
 
 ### 1.3 Clinical Use Cases Matrix
 
@@ -46,6 +47,7 @@ Web application that assists cardiologists in generating, reviewing, and approvi
 | **UC-12** | **Outpatient Consultation Summary** | Generate consultation summary from external records + structured examination findings | Cardiologist |
 | **UC-13** | **Lab Report Processing & Validation** | Table-aware parsing (pdfplumber), OCR numerical error correction, and deterministic validation (Node 3.5) | Cardiologist / Lab Staff |
 | **UC-14** | **Extraction Diagnostics & Recovery** | Full pipeline inspection, per-document diagnostics, and one-click re-extraction | Attending Doctor / Support |
+| **UC-15** | **Category Mapping & Doctor Review Gate** | Review extracted entities, accept/reject data points, and auto-map to category cards | Attending Doctor |
 
 ---
 

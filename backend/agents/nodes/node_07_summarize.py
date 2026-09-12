@@ -19,20 +19,36 @@ def node_07_summarize(state: DischargeWorkflowState) -> dict:
     procedures = []
     echo_str = "2D Echocardiogram: LVEF 45%, anterior wall hypokinesia."
     labs_str = "Cardiac Biomarkers: Troponin I elevated on admission, normalized prior to discharge."
+    lab_rows = []
 
     for item in extracted_data:
         dtype = item.get("data_type")
+        cat = item.get("target_category")
         data = item.get("data", {})
-        if dtype == "diagnoses":
-            if data.get("type") == "primary":
+
+        if cat == "primary_diagnosis" or dtype == "diagnoses":
+            if data.get("type") == "primary" or not secondaries:
                 primary_diag = data.get("name", primary_diag)
             else:
                 secondaries.append(data.get("name", ""))
-        elif dtype == "procedures":
-            procedures.append(f"{data.get('name', 'PCI')} ({data.get('details', {}).get('stent_name', 'DES')})")
-        elif dtype == "echo_findings":
-            ef = data.get("ef_percent", 45)
-            echo_str = f"2D Echocardiogram (LVEF {ef}%): {data.get('wall_motion', 'Normal')}, Valves: {data.get('valves', 'Normal')}."
+        elif cat == "secondary_diagnoses":
+            secondaries.append(data.get("name", ""))
+        elif cat == "procedures" or dtype == "procedures":
+            p_name = data.get("name", "PCI")
+            stent = data.get("details", {}).get("stent_name", "DES") if isinstance(data.get("details"), dict) else "DES"
+            procedures.append(f"{p_name} ({stent})")
+        elif cat == "key_imaging" or dtype in ("echo_findings", "cath_findings"):
+            if "ef_percent" in data:
+                ef = data.get("ef_percent", 45)
+                echo_str = f"2D Echocardiogram (LVEF {ef}%): {data.get('wall_motion', 'Normal')}, Valves: {data.get('valves', 'Normal')}."
+        elif cat in ("critical_labs", "lab_summary") or dtype == "lab_result":
+            t_name = data.get("test_name") or data.get("standardized_name")
+            val = data.get("value")
+            unit = data.get("unit") or ""
+            ref = data.get("reference_range_text") or ""
+            is_abn = data.get("is_abnormal", False)
+            if t_name and val is not None:
+                lab_rows.append(f"| {t_name} | {val} {unit}{' (High)' if is_abn else ''} | — | {ref} |")
 
     if not secondaries:
         secondaries = ["Essential Hypertension", "Type 2 Diabetes Mellitus", "Dyslipidemia"]

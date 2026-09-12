@@ -26,7 +26,9 @@ class ExtractedDataRepository(BaseRepository[ExtractedData]):
     def get_by_encounter(
         self,
         encounter_id: int,
-        data_type: Optional[str] = None
+        data_type: Optional[str] = None,
+        target_category: Optional[str] = None,
+        accepted_only: bool = False
     ) -> list[ExtractedData]:
         stmt = (
             select(ExtractedData)
@@ -39,5 +41,23 @@ class ExtractedDataRepository(BaseRepository[ExtractedData]):
         )
         if data_type:
             stmt = stmt.where(ExtractedData.data_type == data_type)
+        if target_category:
+            stmt = stmt.where(ExtractedData.target_category == target_category)
+        if accepted_only:
+            stmt = stmt.where(ExtractedData.acceptance_status.in_(["accepted", "modified"]))
+        stmt = stmt.order_by(ExtractedData.created_at.asc())
+        return list(self.db.execute(stmt).scalars().all())
+
+    def get_by_document_and_category(
+        self,
+        document_id: int,
+        target_category: Optional[str] = None
+    ) -> list[ExtractedData]:
+        stmt = select(ExtractedData).where(
+            ExtractedData.document_id == document_id,
+            ExtractedData.is_deleted == False
+        )
+        if target_category:
+            stmt = stmt.where(ExtractedData.target_category == target_category)
         stmt = stmt.order_by(ExtractedData.created_at.asc())
         return list(self.db.execute(stmt).scalars().all())

@@ -1,6 +1,6 @@
 # AI Agent Pipeline Specification
 
-> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
+> **Status:** FINALIZED — v2.5 (Category Mapping, Hospital Source Detection & Doctor Confirmation Gate)
 > **Framework:** LangGraph 0.2+
 > **LLMs Supported:** Claude Sonnet (claude-sonnet-4-6) / Google Gemini 1.5 Flash
 > **Fallback:** Ollama (llama3.1:8b)
@@ -211,4 +211,50 @@ Every node validates incoming state before execution:
 Node 9 inspects the generated summary:
 - Compares claims against extracted data. If diagnoses, procedures, medications, or specific lab values appear in the summary without backing extracted data, tags as `HALLUCINATION`.
 - If hallucination count $\ge 2$, summary is rejected and regenerated with strict grounding parameters.
+
+---
+
+## 7. NEW in v2.5 — Category-Grouped Prompt Inputs & Hospital Provenance
+
+### 7.1 Pre-Classification Hospital Detection Step
+Prior to document classification (Node 2), the system executes heuristic hospital entity extraction:
+- Matches against regex patterns for 50+ major Indian hospital networks (Apollo, Fortis, Max, Manipal, Narayana, SIMS, Medanta, Care, Aster, KIMS, AIIMS, PGI, CMC Vellore, etc.) and Indian cities.
+- Detects whether the record is internal (home hospital) or external, storing `source_hospital_name`, `source_hospital_city`, and `hospital_detection_method`.
+
+### 7.2 Doctor Confirmation Permission Gate
+Before extracted data is ingested by Node 7 (Summary Generation):
+- Extracted items are staged in `acceptance_status="pending"`.
+- Doctor reviews and marks items as `"accepted"`, `"modified"`, or `"rejected"` via the Extraction Review interface.
+- Summary generation filters and consumes **ONLY** accepted and modified items.
+
+### 7.3 Node 7 Category-Grouped Prompt Assembly
+Instead of a flat array of raw data, Node 7 queries `data_category_mapping.py` and organizes data into structured category payloads tagged with hospital source:
+
+```json
+{
+  "category": "key_imaging",
+  "sources": [
+    {
+      "document": "echo_report_2026.pdf",
+      "is_external": false,
+      "hospital": "Apollo Hospitals, Chennai",
+      "data": {
+        "lvef_percent": 40,
+        "regional_wall_motion": "Anterior and apical hypokinesia",
+        "valves": "Mild MR, No AS"
+      }
+    },
+    {
+      "document": "outside_cath_report.pdf",
+      "is_external": true,
+      "hospital": "SIMS Hospital, Vadapalani",
+      "data": {
+        "vessels": ["LAD 90% proximal stenosis", "LCX 70% mid stenosis"],
+        "intervention": "DES placed to LAD"
+      }
+    }
+  ]
+}
+```
+Each summary section prompt receives solely the category payload relevant to that card, guaranteeing zero cross-contamination and complete hospital provenance.
 

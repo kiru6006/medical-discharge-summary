@@ -14,10 +14,13 @@ from app.models.schemas import (
     GenerateSummaryRequest, GenerateSummaryResponse,
     DischargeSummaryDetailResponse, SummarySectionResponse,
     EvidenceLinkResponse, DischargeSummaryResponse,
-    CriticalAlert, VerifyFlagResponse
+    CriticalAlert, VerifyFlagResponse,
+    CategoryCompletenessResponse, CategoryCompletenessItem,
+    CategoryCompletenessSource,
 )
 from app.services.audit_service import AuditService
 from app.services.pdf_export_service import PdfExportService
+from app.config.data_category_mapping import SUMMARY_CARDS
 from agents.workflows.discharge_workflow import run_discharge_pipeline
 from agents.workflows.state import DischargeWorkflowState
 
@@ -219,7 +222,32 @@ class SummaryService:
         prev_meds = list(self.db.execute(prev_meds_stmt).scalars().all())
         prev_meds_list = [{"drug_name": m.drug_name, "generic_name": m.generic_name, "dose": m.dose, "frequency": m.frequency} for m in prev_meds]
 
-        # 3. Build LangGraph initial state
+        # 3. Fetch accepted ExtractedData items
+        accepted_items_stmt = (
+            select(ExtractedData)
+            .join(Document, ExtractedData.document_id == Document.id)
+            .where(
+                Document.encounter_id == data.encounter_id,
+                Document.is_deleted == False,
+                ExtractedData.is_deleted == False,
+                ExtractedData.acceptance_status.in_(["accepted", "modified"])
+            )
+        )
+        accepted_records = list(self.db.execute(accepted_items_stmt).scalars().all())
+        pre_accepted_items = []
+        for r in accepted_records:
+            pre_accepted_items.append({
+                "data_type": r.data_type,
+                "data": r.data,
+                "confidence": r.confidence,
+                "page_number": r.page_number or 1,
+                "original_text_snippet": r.original_text_snippet,
+                "target_category": r.target_category,
+                "source_document_id": r.document_id,
+                "acceptance_status": r.acceptance_status,
+            })
+
+        # 4. Build LangGraph initial state
         patient = encounter.patient
         initial_state: DischargeWorkflowState = {
             "raw_texts": raw_texts if raw_texts else ["Cardiology discharge record for " + (patient.name if patient else "Patient")],
@@ -239,7 +267,7 @@ class SummaryService:
             "pii_map": {},
             "sanitized_texts": [],
             "document_types": [],
-            "extracted_data": [],
+            "extracted_data": pre_accepted_items,
             "extraction_confidence": {},
             "medication_diff": {},
             "discharge_medications": [],
@@ -255,7 +283,7 @@ class SummaryService:
             "errors": [],
         }
 
-        # 4. Run LangGraph Pipeline
+        # 5. Run LangGraph Pipeline
         result = run_discharge_pipeline(initial_state)
 
         # 5. Determine versioning
@@ -942,5 +970,102 @@ class SummaryService:
             "extraction_warnings_count": len(all_warnings),
             "extraction_warnings": all_warnings,
         }
+
+    def get_category_completeness(self, encounter_id: int) -> CategoryCompletenessResponse:
+        """Calculate data readiness and hospital provenance across all summary cards."""
+        encounter = self.encounter_repo.get_by_id(encounter_id)
+        if not encounter:
+            raise HTTPException(status_code=404, detail=f"Encounter {encounter_id} not found")
+
+        docs = self.db.query(Document).filter(
+            Document.encounter_id == encounter_id,
+            Document.is_deleted == False
+        ).all()
+        doc_map = {d.id: d for d in docs}
+
+        extracted = (
+            self.db.query(ExtractedData)
+            .join(Document, ExtractedData.document_id == Document.id)
+            .filter(
+                Document.encounter_id == encounter_id,
+                Document.is_deleted == False,
+                ExtractedData.is_deleted == False
+            )
+            .all()
+        )
+
+        cat_items_map: dict[str, list[ExtractedData]] = {}
+        for item in extracted:
+            cat = item.target_category or "hospital_course"
+            if cat not in cat_items_map:
+                cat_items_map[cat] = []
+            cat_items_map[cat].append(item)
+
+        categories_res: list[CategoryCompletenessItem] = []
+
+        for card_key, card_info in SUMMARY_CARDS.items():
+            items = cat_items_map.get(card_key, [])
+            extra_count = 0
+
+            if card_key == "primary_diagnosis" and encounter.primary_diagnosis:
+                extra_count += 1
+            elif card_key == "medications":
+                med_count = self.db.query(Medication).filter(
+                    Medication.encounter_id == encounter_id,
+                    Medication.is_deleted == False
+                ).count()
+                extra_count += med_count
+            elif card_key == "condition" and encounter.examination_findings:
+                extra_count += 1
+
+            total_points = len(items) + extra_count
+            accepted_count = sum(1 for i in items if i.acceptance_status in ("accepted", "modified"))
+            pending_count = sum(1 for i in items if i.acceptance_status == "pending")
+
+            if accepted_count > 0 or (extra_count > 0 and len(items) == 0):
+                status = "found"
+            elif pending_count > 0:
+                status = "partial"
+            elif total_points > 0:
+                status = "found"
+            else:
+                status = "missing"
+
+            sources_dict: dict[tuple[str, bool], int] = {}
+            for item in items:
+                doc = doc_map.get(item.document_id)
+                if doc:
+                    hosp_name = doc.source_hospital_name or doc.source_hospital or "Home Hospital"
+                    key = (hosp_name, doc.is_external)
+                    sources_dict[key] = sources_dict.get(key, 0) + 1
+
+            sources_list = [
+                CategoryCompletenessSource(
+                    hospital=h_name,
+                    is_external=is_ext,
+                    document_count=cnt
+                )
+                for (h_name, is_ext), cnt in sources_dict.items()
+            ]
+
+            categories_res.append(CategoryCompletenessItem(
+                name=card_key,
+                title=card_info["title"],
+                priority=card_info["priority"],
+                format=card_info.get("format", "text"),
+                status=status,
+                sources=sources_list,
+                data_point_count=total_points
+            ))
+
+        critical_missing = any(c.status == "missing" for c in categories_res if c.priority == "critical")
+        ready = not critical_missing and (len(docs) > 0 or encounter.examination_findings is not None or encounter.primary_diagnosis is not None)
+
+        return CategoryCompletenessResponse(
+            encounter_id=encounter_id,
+            categories=categories_res,
+            ready_to_generate=ready
+        )
+
 
 

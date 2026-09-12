@@ -1,9 +1,9 @@
 # Project Execution Plan
 
-> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
-> **Duration:** 21 working days (Includes Phase 1–5, v2.1 Extensions, v2.2 Priority Cards, v2.3 Lab Pipeline + v2.4 Pipeline Integrity)
+> **Status:** FINALIZED — v2.5 (Category Mapping, Hospital Source Detection & Doctor Confirmation Gate)
+> **Duration:** 23 working days (Includes Phase 1–5, v2.1 Extensions, v2.2 Priority Cards, v2.3 Lab Pipeline, v2.4 Integrity + v2.5 Category Mapping)
 > **Tool:** Claude Code
-> **Quality Gates:** 4 checkpoints
+> **Quality Gates:** 5 checkpoints
 
 ---
 
@@ -123,3 +123,21 @@
 - Summary Generation Blocker: disables generate button when 100% extractions failed.
 - Visual Lab Card: 10 category groups, abnormality markers (`▲`, `▼`), and inline visual range bars.
 - 🚧 **QUALITY GATE 4**: 100% pytest suite pass rate across 16 test modules and zero-hallucination validation on corrupted/empty PDFs.
+
+---
+
+## Phase 6: Category Mapping, Hospital Detection & Extraction Review Gate (Days 22–23) [NEW in v2.5]
+
+### Day 22 — Category Mapping Registry & Automated Hospital Detection
+- Implement `/backend/app/config/data_category_mapping.py` with `DOCUMENT_DATA_TYPE_CATEGORY_MAP` routing extracted entities to card categories (`key_imaging`, `medications`, `lab_summary`, `critical_labs`, `procedures`, `primary_diagnosis`, `secondary_diagnoses`, `comorbidities`, `hospital_course`, `follow_up_plan`, `condition`).
+- Implement hospital detection heuristic matching 50+ major Indian hospital chains and cities; add `source_hospital_name`, `source_hospital_city`, `source_hospital_type`, `hospital_detection_method` to Document.
+- Add `acceptance_status`, `accepted_at`, `accepted_by`, `rejection_reason`, and `target_category` to ExtractedData.
+- Add `SystemSetting` table and configuration endpoints: `GET /system/config`, `PATCH /system/config`, `GET /patients/:mrn/hospitals`.
+
+### Day 23 — Doctor Confirmation Gate & Category Completeness (🚧 QUALITY GATE 5)
+- Implement `POST /documents/:id/accept-extraction` and `POST /documents/:id/set-hospital`.
+- Implement `GET /encounters/:id/category-completeness` returning found/partial/missing status per card category with hospital provenance.
+- Update Node 7 summary generation to strictly ingest only accepted/modified data grouped by category with hospital source tags.
+- Build `ExtractionReviewModal.tsx` for reviewing, editing, accepting, or rejecting extracted items.
+- Build `CategoryCompletenessDashboard.tsx` banner and `HospitalSourceTag.tsx` chip with facility popover.
+- 🚧 **QUALITY GATE 5**: Full end-to-end multi-hospital scenario: upload external & internal reports, detect hospital provenance, review/accept items, verify completeness dashboard, and generate summary with hospital-tagged priority cards.

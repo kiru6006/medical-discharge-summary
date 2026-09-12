@@ -10,7 +10,7 @@ from app.models.schemas import (
     PatientCreate, PatientUpdate, PatientResponse,
     PatientRegisterRequest, PatientRegisterResponse,
     EncounterResponse, TimelineEventResponse, MedicationResponse,
-    DocumentResponse, MedicalHistoryResponse,
+    DocumentResponse, MedicalHistoryResponse, PatientHospitalItem,
     PaginatedResponse
 )
 
@@ -100,3 +100,11 @@ def get_patient_medical_history(mrn: str, db: Session = Depends(get_db)):
     """Aggregated baseline medical history from external records and past encounters (UC-11)."""
     service = PatientService(db)
     return service.get_medical_history(mrn)
+
+
+@router.get("/{mrn}/hospitals", response_model=list[PatientHospitalItem])
+def get_patient_hospitals(mrn: str, db: Session = Depends(get_db)):
+    """Get all unique hospital sources where this patient has records."""
+    service = PatientService(db)
+    return service.get_patient_hospitals(mrn)
+

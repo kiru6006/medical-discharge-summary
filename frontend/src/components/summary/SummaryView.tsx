@@ -13,6 +13,7 @@ import { api } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { SummaryCardGrid } from "./SummaryCardGrid";
 import { ApprovalBar } from "./ApprovalBar";
+import { CategoryCompletenessDashboard } from "./CategoryCompletenessDashboard";
 
 interface SummaryViewProps {
   encounterId: number;
@@ -121,6 +122,13 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   if (!summary) {
     return (
       <div className="space-y-4">
+        {/* Category Auto-Mapping Completeness Dashboard */}
+        <CategoryCompletenessDashboard
+          encounterId={encounterId}
+          onGenerateSummary={() => handleGenerate(false)}
+          isGenerating={generating}
+        />
+
         {/* Blocker Alert if all documents failed extraction verification */}
         {isBlocked && (
           <div className="rounded-2xl border border-rose-300 bg-rose-50 p-6 text-rose-900 shadow-sm">
@@ -193,6 +201,13 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Category Auto-Mapping Completeness Dashboard */}
+      <CategoryCompletenessDashboard
+        encounterId={encounterId}
+        onGenerateSummary={() => handleGenerate(true)}
+        isGenerating={generating}
+      />
+
       {/* Non-blocking Notice if some documents had extraction warnings */}
       {hasDocWarnings && (
         <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-800 flex items-start gap-2 shadow-2xs">

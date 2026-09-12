@@ -101,6 +101,13 @@ class Document(BaseModel):
     document_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     is_external: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
+    # NEW in v2.5: Hospital source detection metadata
+    source_hospital_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    source_hospital_city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    source_hospital_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    hospital_detection_method: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    hospital_detection_confidence: Mapped[Optional[float]] = mapped_column(Float, default=1.0, nullable=True)
+
     raw_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     ocr_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     extraction_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
@@ -137,8 +144,25 @@ class ExtractedData(BaseModel):
     # NEW in v2.3 & v2.4: Extraction sanity warnings
     extraction_warnings: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
 
+    # NEW in v2.5: Category Mapping & Doctor Confirmation Gate
+    target_category: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
+    acceptance_status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # Status: pending | accepted | rejected | modified
+    accepted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    accepted_by: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    rejection_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     # Relationships
     document: Mapped["Document"] = relationship("Document", back_populates="extracted_data")
+
+
+class SystemSetting(BaseModel):
+    """System-level configuration parameters."""
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    value: Mapped[str] = mapped_column(Text)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
 
 class ExaminationFindings(BaseModel):

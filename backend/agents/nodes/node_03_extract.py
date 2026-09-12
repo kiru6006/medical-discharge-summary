@@ -20,6 +20,7 @@ from agents.prompts.extract_imaging import EXTRACT_IMAGING_SYSTEM_PROMPT
 from agents.prompts.extract_ecg_text import EXTRACT_ECG_TEXT_SYSTEM_PROMPT
 
 from agents.nodes.node_03_5_validate import validate_and_enrich_labs
+from app.config.data_category_mapping import resolve_target_category
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ def node_03_extract(state: DischargeWorkflowState) -> dict:
                 lab_item["source_document_id"] = doc_id
                 raw_labs_collected.append(lab_item)
 
-        _process_structured_extractions(structured_json, doc_id, extracted_data, extraction_confidence)
+        _process_structured_extractions(structured_json, doc_id, doc_type, extracted_data, extraction_confidence)
 
     # 3. Apply Node 3.5 Deterministic Validation & Range Sanity on Labs
     missing_expected = []
@@ -113,16 +114,20 @@ def node_03_extract(state: DischargeWorkflowState) -> dict:
         # Replace or augment lab_result items in extracted_data with validated items
         validated_items = []
         for lab in val_result.validated_labs:
+            target_cat = resolve_target_category("lab_report", "lab_result", lab)
             validated_items.append(ExtractedItem(
                 data_type="lab_result",
                 data=lab,
                 confidence=lab.get("confidence", 0.95),
                 page_number=1,
-                original_text_snippet=f"{lab.get('test_name')}: {lab.get('value')} {lab.get('unit', '')}"
+                original_text_snippet=f"{lab.get('test_name')}: {lab.get('value')} {lab.get('unit', '')}",
+                target_category=target_cat,
+                source_document_id=lab.get("source_document_id"),
+                acceptance_status="accepted"
             ))
 
         # Filter out old raw lab items and insert validated ones
-        extracted_data = [item for item in extracted_data if item.data_type != "lab_result"] + validated_items
+        extracted_data = [item for item in extracted_data if item.get("data_type") != "lab_result"] + validated_items
 
     return {
         "extracted_data": extracted_data,
@@ -312,10 +317,11 @@ def _extract_via_rules(text: str, doc_type: str = "discharge_summary") -> dict[s
 def _process_structured_extractions(
     structured: dict[str, Any],
     doc_id: int,
+    doc_type: str,
     extracted_data: list[ExtractedItem],
     conf_map: dict[str, float]
 ):
-    """Normalize structured dictionary into ExtractedItem database records."""
+    """Normalize structured dictionary into ExtractedItem records with category resolution."""
     if not structured:
         return
 
@@ -325,21 +331,29 @@ def _process_structured_extractions(
         if isinstance(items, list):
             for item in items:
                 conf = item.get("confidence", 0.9) if isinstance(item, dict) else 0.9
+                target_cat = resolve_target_category(doc_type, key, item if isinstance(item, dict) else {})
                 extracted_data.append(ExtractedItem(
                     data_type=key,
                     data=item if isinstance(item, dict) else {"value": item},
                     confidence=conf,
                     page_number=1,
-                    original_text_snippet=str(item)[:200]
+                    original_text_snippet=str(item)[:200],
+                    target_category=target_cat,
+                    source_document_id=doc_id,
+                    acceptance_status="accepted"
                 ))
                 conf_map[key] = max(conf_map.get(key, 0.0), conf)
         elif isinstance(items, dict):
             conf = items.get("confidence", 0.9)
+            target_cat = resolve_target_category(doc_type, key, items)
             extracted_data.append(ExtractedItem(
                 data_type=key,
                 data=items,
                 confidence=conf,
                 page_number=1,
-                original_text_snippet=str(items)[:200]
+                original_text_snippet=str(items)[:200],
+                target_category=target_cat,
+                source_document_id=doc_id,
+                acceptance_status="accepted"
             ))
             conf_map[key] = max(conf_map.get(key, 0.0), conf)

@@ -1,21 +1,21 @@
 # Cardiology Discharge Summary Agent — Claude Code Project Instructions
 
-> **Document Version:** 2.4
+> **Document Version:** 2.5
 > **Last Updated:** 2026-09-12
-> **Status:** FINALIZED (v2.3 Lab Report Pipeline + v2.4 Pipeline Integrity & LLM Grounding)
+> **Status:** FINALIZED (v2.4 Integrity & Grounding + v2.5 Category Mapping, Hospital Detection & Doctor Confirmation Gate)
 
 ## Project Overview
 Web application (React + FastAPI) helping cardiologists generate, review, and approve AI-powered discharge summaries and outpatient consultation summaries. Local dev runs in browser. Production deploys as single container.
 
 ## Read These Specs Before Any Code Generation
 All specs in `/docs/`:
-- `ARCHITECTURE.md` — System architecture, deployment, security, ADRs, use cases (UC-01 to UC-14), latency targets, dual parser strategy
-- `TECH_STACK.md` — Exact versions, folder structure, dependencies (including `pdfplumber 0.11+`)
-- `DATA_MODELS.md` — SQLAlchemy models, Pydantic schemas, Indian medical data, `lab_reference.py` config, `structured_tables`
-- `API_SPEC.md` — All REST endpoints with contracts, diagnostics (`/diagnostic`, `/pipeline-status`), table patch payloads, flag verification
-- `AGENT_SPEC.md` — LangGraph workflow, strict grounding rules, 10 specialized prompt templates, Node 3.5 validation, Node 9 hallucination checks
-- `UI_SPEC.md` — React components, Priority Summary Cards, visual range bars, extraction status pills, summary generation blockers
-- `PROJECT_PLAN.md` — Day-by-day execution with quality gates and pipeline hardening buffer
+- `ARCHITECTURE.md` — System architecture, deployment, security, ADRs, use cases (UC-01 to UC-14), latency targets, dual parser strategy, doctor confirmation gate
+- `TECH_STACK.md` — Exact versions, folder structure, dependencies (including `pdfplumber 0.11+`, `data_category_mapping.py`)
+- `DATA_MODELS.md` — SQLAlchemy models, Pydantic schemas, Indian medical data, `lab_reference.py`, `data_category_mapping.py`, `SystemConfig`, `ExtractedData` acceptance fields, `Document` hospital fields
+- `API_SPEC.md` — All REST endpoints with contracts, diagnostics, `/accept-extraction`, `/category-completeness`, `/set-hospital`, `/system/config`, `/patients/:mrn/hospitals`
+- `AGENT_SPEC.md` — LangGraph workflow, strict grounding rules, 10 specialized prompts, hospital name detection, Node 7 category-grouped prompt feeds, Node 3.5 validation, Node 9 hallucination checks
+- `UI_SPEC.md` — React components, Priority Summary Cards, Extraction Review modal, Category Completeness dashboard, hospital source badges & popover, Settings home hospital config
+- `PROJECT_PLAN.md` — Day-by-day execution with quality gates, category mapping & hospital detection milestones
 
 **Always read relevant spec before generating code for that layer.**
 
@@ -29,20 +29,22 @@ All specs in `/docs/`:
 - DB: SQLite (dev) → PostgreSQL (prod) via SQLAlchemy
 - No Electron. No Docker for dev. Web-first.
 
-## Critical Pipeline Rules (v2.3 / v2.4)
+## Critical Pipeline Rules (v2.4 / v2.5)
 - **ZERO HALLUCINATION RULE:** The LLM must NEVER generate medical content from training data. All extraction and summary generation must be strictly grounded in verified document text. If no text is extracted, the system must fail clearly with an actionable diagnostic reason, not hallucinate.
+- **Doctor Confirmation Gate:** Extracted data must be ACCEPTED by doctor before it feeds into summary generation.
+- **Category Auto-Mapping:** Data is grouped by target category using the mapping config (`/backend/app/config/data_category_mapping.py`). Summary generation prompt receives category-grouped data, NOT a flat dump.
+- **Hospital Source Tagging:** Every data point and document is tagged with its source hospital (`source_hospital_name`, `is_external`).
 - **Extraction Verification Gate:** Before any LLM call, extracted text must be verified ($>50$ chars, $\ge 3$ medical terms). If verification fails, `extraction_status="failed"` and summary generation is blocked.
 - **Type-Specific Prompts:** Document type determines which extractor prompt is used (10 specialized prompt files exist, with generic fallback).
-- **Dual PDF Parsers:** `pdfplumber` extracts table matrices for lab reports; `PyMuPDF` extracts narrative flow.
 - **Deterministic Lab Validation (Node 3.5):** Compares numbers against sanity ranges, fixes missing OCR decimals, and flags discrepancies.
 
 ---
 
-## NEW in v2.3 & v2.4: Lab Pipeline & Pipeline Integrity Hardening
+## NEW in v2.5 — Category Mapping + Hospital Source
 
-1. **Table-Aware Lab Parsing & Mapping:** Uses `pdfplumber` and `lab_reference.py` (`TEST_NAME_MAP`, `UNIT_NORMALIZATION`, `STANDARD_REFERENCE_RANGES`, `CARDIOLOGY_EXPECTED_PANELS`).
-2. **Node 3.5 Lab Validation & Range Sanity:** Flags `POSSIBLE_EXTRACTION_ERROR` if numbers fall outside physiological limits and populates `missing_expected_tests`.
-3. **Strict Grounding & State Verifications:** Mandatory `GROUNDING RULES` prefix on all prompts; Node 9 cross-verifies claims and flags hallucinations.
-4. **Diagnostic & Recovery Endpoints:** `GET /documents/:id/diagnostic`, `GET /encounters/:id/pipeline-status`, `POST /documents/:id/re-extract`, and `GET /encounters/:id/lab-summary`.
-5. **UI Extraction Telemetry & Blocker:** Visual indicator pills on documents, summary button disabled when 0 documents succeeded, and category-grouped lab card with visual reference range bars.
+1. **Document-to-Category Auto-Mapping System:** Explicit registry in `data_category_mapping.py` routing extracted types (`echo_finding`, `cath_finding`, `lab_result`, `medication`, `procedure`, `diagnosis`) to target summary cards (`key_imaging`, `procedures`, `medications`, `lab_summary`, `critical_labs`, etc.).
+2. **Doctor Confirmation Permission Gate:** Review modal immediately after upload allowing doctors to accept, modify, or reject extracted items. Only `accepted` data feeds Node 7 summary generation.
+3. **Automated Hospital Source Detection:** Header scanner matching Indian hospital chains & cities, tagging documents as external/home hospital, with full doctor override support (`POST /documents/:id/set-hospital`).
+4. **Category Completeness Dashboard:** Visual readiness banner above summary generation displaying found/partial/missing card categories and hospital provenance.
+5. **System Home Hospital Configuration:** Configurable default hospital facility (`GET/PATCH /system/config`) with hospital history queries (`GET /patients/:mrn/hospitals`).
 

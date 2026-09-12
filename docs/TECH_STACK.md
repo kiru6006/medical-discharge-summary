@@ -1,10 +1,11 @@
 # Tech Stack Specification
 
-> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
+> **Status:** FINALIZED — v2.5 (Category Mapping, Hospital Source Detection & Doctor Confirmation Gate)
 > **Change from v1:** Removed Electron. Added production serve via FastAPI.
 > **Change in v2.1:** Added Registration, External records ingestion, and Outpatient Consultation summary workflow.
 > **Change in v2.2:** Added Priority Summary Cards, Inline Edit Mode, and Critical Alerts Bar.
 > **Change in v2.3 & v2.4:** Added `pdfplumber` 0.11+ for table-aware PDF extraction, `backend/app/config/lab_reference.py`, Node 3.5 validation node, and 10 document type-specific prompt extractors with strict grounding rules.
+> **Change in v2.5:** Added `backend/app/config/data_category_mapping.py`, `ExtractionReviewModal.tsx`, `CategoryCompletenessDashboard.tsx`, and `HospitalSourceTag.tsx`.
 
 ---
 

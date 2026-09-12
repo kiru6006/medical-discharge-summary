@@ -1,7 +1,7 @@
 # API Specification
 
-> **Document Version:** 2.4
-> **Status:** FINALIZED (v2.3 Lab Report Pipeline + v2.4 Pipeline Integrity & LLM Grounding)
+> **Document Version:** 2.5
+> **Status:** FINALIZED (v2.4 Integrity & Grounding + v2.5 Category Mapping, Hospital Detection & Doctor Confirmation Gate)
 > **Base URL:** `http://localhost:8000/api/v1`
 > **Format:** JSON
 > **Auth:** PIN-based (local), JWT (cloud)
@@ -19,14 +19,28 @@
 
 ---
 
-## 2. Health & System
+## 2. Health & System Configuration
 
 ```
 GET /health
-  Response: { "status": "ok", "version": "2.4.0", "db": "connected", "llm": "available" | "unavailable" }
+  Response: { "status": "ok", "version": "2.5.0", "db": "connected", "llm": "available" | "unavailable" }
 
-GET /system/config
-  Response: { "environment": "local", "llm_provider": "anthropic" | "gemini", "storage": "local" }
+GET /system/config [UPDATED in v2.5]
+  Response: {
+    "environment": "local",
+    "llm_provider": "anthropic" | "gemini",
+    "storage": "local",
+    "home_hospital_name": "Apollo Hospitals",
+    "home_hospital_city": "Chennai"
+  }
+
+PATCH /system/config [NEW in v2.5]
+  Body: {
+    "home_hospital_name"?: str,
+    "home_hospital_city"?: str
+  }
+  Response: SystemConfigResponse
+  Audit: UPDATE system_config
 ```
 
 ---
@@ -102,6 +116,17 @@ GET /patients/:mrn/medical-history [NEW in v2.1]
     external_documents_count: int
   }
   Notes: Aggregated longitudinal profile synthesized from external and past records
+
+GET /patients/:mrn/hospitals [NEW in v2.5]
+  Response: list[{
+    hospital_name: str,
+    hospital_city: Optional[str],
+    hospital_type: str,
+    is_external: bool,
+    document_count: int,
+    date_range: { "first": Optional[str], "last": Optional[str] }
+  }]
+  Notes: Aggregates all hospital and clinic origins from which records were uploaded for this patient
 ```
 
 ---
@@ -173,17 +198,31 @@ GET /encounters/:id/pipeline-status [NEW in v2.4]
     summary_generation_possible: bool,
     blockers: list[str]
   }
+
+GET /encounters/:id/category-completeness [NEW in v2.5]
+  Response: CategoryCompletenessResponse {
+    encounter_id: int,
+    categories: list[{
+      name: str,
+      title: str,
+      priority: str,
+      status: "found" | "partial" | "missing",
+      sources: list[{ hospital: str, is_external: bool, document_count: int }],
+      data_point_count: int
+    }],
+    ready_to_generate: bool
+  }
 ```
 
 ---
 
-## 5. Documents & Extraction Pipeline (UC-01, UC-11, UC-13, UC-14)
+## 5. Documents & Extraction Pipeline (UC-01, UC-11, UC-13, UC-14, v2.5)
 
 ```
-POST /encounters/:id/documents/upload [UPDATED in v2.4]
+POST /encounters/:id/documents/upload [UPDATED in v2.4 / v2.5]
   Content-Type: multipart/form-data
   Body:
-    file: File (PDF/JPEG/PNG, max 20MB)
+    file: File (PDF/JPEG/PNG, max 25MB)
     document_type?: str (optional classification hint)
     source_hospital?: str
     document_date?: date
@@ -193,6 +232,8 @@ POST /encounters/:id/documents/upload [UPDATED in v2.4]
     file_name: str,
     is_external: bool,
     source_hospital?: str,
+    source_hospital_name?: str,
+    source_hospital_city?: str,
     document_date?: date,
     extraction_status: "completed" | "low_quality" | "failed",
     extraction_method: str,
@@ -202,14 +243,30 @@ POST /encounters/:id/documents/upload [UPDATED in v2.4]
     extraction_warnings: list[str],
     message: str
   }
-  Behavior:
-    1. Save file to data/documents/{mrn}/{encounter_id}/{filename}
-    2. Extract raw text via dual parser (pdfplumber for tables, PyMuPDF for text) or preprocessed Tesseract OCR
-    3. Document Verification Gate: Verify text length > 50 chars and >= 3 medical keywords
-    4. Strip PII safely (retaining clinical numbers, dates, ages, medications)
-    5. Classify document and route to type-specific extractor prompt
-    6. Run Node 3.5 Deterministic Validation & store extracted data with warnings
-  Audit: UPLOAD document
+
+POST /documents/:id/accept-extraction [NEW in v2.5]
+  Body: {
+    "accepted_items": list[int],
+    "rejected_items": list[int],
+    "modified_items": list[{ "id": int, "new_value": dict }]
+  }
+  Response: {
+    "document_id": int,
+    "accepted_count": int,
+    "rejected_count": int,
+    "modified_count": int,
+    "pending_count": int
+  }
+  Audit: ACCEPT_EXTRACTION (with before/after diff for modified items)
+
+POST /documents/:id/set-hospital [NEW in v2.5]
+  Body: {
+    "hospital_name": str,
+    "hospital_city"?: str,
+    "is_external": bool
+  }
+  Response: DocumentResponse
+  Audit: UPDATE document_hospital
 
 GET /documents/:id
   Response: DocumentDetailResponse (includes is_external, source_hospital, document_date, raw_text, structured_tables, extraction_method, extraction_attempts)
@@ -252,11 +309,12 @@ DELETE /documents/:id
 
 ---
 
-## 6. Summaries (Discharge & Consultation) (UC-02, UC-08, UC-12, NEW in v2.2)
+## 6. Summaries (Discharge & Consultation) (UC-02, UC-08, UC-12, UPDATED in v2.5)
 
 ```
-POST /encounters/:id/summary/generate [UPDATED in v2.2]
+POST /encounters/:id/summary/generate [UPDATED in v2.5]
   Body: GenerateSummaryRequest { document_ids: list[int], regenerate?: bool }
+  Notes: Node 7 strictly feeds ONLY "accepted" / "modified" ExtractedData grouped by category using data_category_mapping.py.
   Response: GenerateSummaryResponse {
     summary_id: int,
     version: int,

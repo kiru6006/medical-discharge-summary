@@ -17,6 +17,13 @@ import {
   VerifyFlagResponse,
   AuditLog,
   PaginatedResponse,
+  ExtractedData,
+  AcceptExtractionRequest,
+  AcceptExtractionResponse,
+  SetHospitalRequest,
+  CategoryCompletenessResponse,
+  PatientHospitalItem,
+  SystemConfig,
 } from "../types";
 
 const BASE_URL = "/api/v1";
@@ -222,10 +229,42 @@ export const api = {
       `/patients/${mrn}/medications/diff?encounter_current=${currentEncounterId}&encounter_previous=${prevEncounterId}`
     ),
 
+  // Documents Extracted Data & Hospital Mapping (v2.5)
+  getDocumentExtractedData: (id: number) =>
+    request<ExtractedData[]>(`/documents/${id}/extracted-data`),
+
+  acceptExtraction: (id: number, req: AcceptExtractionRequest) =>
+    request<AcceptExtractionResponse>(`/documents/${id}/accept-extraction`, {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+
+  setDocumentHospital: (id: number, req: SetHospitalRequest) =>
+    request<DocumentItem>(`/documents/${id}/set-hospital`, {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+
+  getCategoryCompleteness: (encounterId: number) =>
+    request<CategoryCompletenessResponse>(`/encounters/${encounterId}/category-completeness`),
+
+  getPatientHospitals: (mrn: string) =>
+    request<PatientHospitalItem[]>(`/patients/${mrn}/hospitals`),
+
+  getSystemConfig: () =>
+    request<SystemConfig>(`/system/config`),
+
+  updateSystemConfig: (req: Partial<SystemConfig>) =>
+    request<SystemConfig>(`/system/config`, {
+      method: "PATCH",
+      body: JSON.stringify(req),
+    }),
+
   // Audit
   getAuditLogs: (page = 1, pageSize = 50) =>
     request<PaginatedResponse<AuditLog>>(`/audit-logs?page=${page}&page_size=${pageSize}`),
 
   getAuditSummary: () => request<any>(`/audit-logs/summary`),
 };
+
 

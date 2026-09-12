@@ -15,6 +15,7 @@ from app.routes.medications import router as medications_router
 from app.routes.timeline import router as timeline_router
 from app.routes.audit import router as audit_router
 from app.routes.summaries import router as summaries_router
+from app.routes.system import router as system_router
 
 
 @asynccontextmanager
@@ -52,6 +53,7 @@ app.include_router(medications_router, prefix="/api/v1")
 app.include_router(timeline_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
 app.include_router(summaries_router, prefix="/api/v1")
+app.include_router(system_router, prefix="/api/v1")
 
 # Production static file serving (FastAPI serves built React bundle)
 if settings.SERVE_STATIC and os.path.exists(settings.STATIC_DIR):

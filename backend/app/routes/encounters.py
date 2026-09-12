@@ -13,7 +13,8 @@ from app.models.schemas import (
     EncounterCreate, EncounterUpdate, EncounterResponse, EncounterDetailResponse,
     DocumentResponse, MedicationResponse, TimelineEventResponse, ExtractedDataResponse,
     ExaminationFindingsCreate, ExaminationFindingsResponse,
-    PipelineStatusResponse, LabSummaryResponse
+    PipelineStatusResponse, LabSummaryResponse,
+    CategoryCompletenessResponse
 )
 
 router = APIRouter(prefix="/encounters", tags=["Encounters"])
@@ -108,5 +109,13 @@ def get_lab_summary(id: int, db: Session = Depends(get_db)):
     """Get structured lab results grouped by category with reference ranges and abnormality flags."""
     service = SummaryService(db)
     return service.get_lab_summary(id)
+
+
+@router.get("/{id}/category-completeness", response_model=CategoryCompletenessResponse)
+def get_category_completeness(id: int, db: Session = Depends(get_db)):
+    """Get card-by-card category completeness and hospital source provenance."""
+    service = SummaryService(db)
+    return service.get_category_completeness(id)
+
 
 

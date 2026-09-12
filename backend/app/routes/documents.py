@@ -3,7 +3,16 @@ from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, s
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.document_service import DocumentService
-from app.models.schemas import DocumentResponse, DocumentDetailResponse, DocumentUploadResponse, DocumentDiagnosticResponse
+from app.models.schemas import (
+    DocumentResponse,
+    DocumentDetailResponse,
+    DocumentUploadResponse,
+    DocumentDiagnosticResponse,
+    AcceptExtractionRequest,
+    AcceptExtractionResponse,
+    SetHospitalRequest,
+    ExtractedDataResponse,
+)
 
 router = APIRouter(tags=["Documents"])
 
@@ -81,10 +90,40 @@ def re_extract_document(id: int, db: Session = Depends(get_db)):
     return service.re_extract_document(id)
 
 
+@router.post("/documents/{id}/accept-extraction", response_model=AcceptExtractionResponse)
+def accept_document_extraction(
+    id: int,
+    request: AcceptExtractionRequest,
+    db: Session = Depends(get_db)
+):
+    """Doctor confirmation gate: accept, modify, or reject extracted clinical facts."""
+    service = DocumentService(db)
+    return service.accept_extraction(id, request)
+
+
+@router.post("/documents/{id}/set-hospital", response_model=DocumentResponse)
+def set_document_hospital(
+    id: int,
+    request: SetHospitalRequest,
+    db: Session = Depends(get_db)
+):
+    """Set or override hospital source for an uploaded document."""
+    service = DocumentService(db)
+    return service.set_hospital(id, request)
+
+
+@router.get("/documents/{id}/extracted-data", response_model=list[ExtractedDataResponse])
+def get_document_extracted_data(id: int, db: Session = Depends(get_db)):
+    """Get extracted clinical items with category mappings and acceptance status."""
+    service = DocumentService(db)
+    return service.get_extracted_data(id)
+
+
 @router.delete("/documents/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(id: int, db: Session = Depends(get_db)):
     """Soft-delete an uploaded document."""
     service = DocumentService(db)
     service.delete_document(id)
     return None
+
 
