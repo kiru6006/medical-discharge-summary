@@ -1,7 +1,7 @@
 # Data Models Specification
 
-> **Document Version:** 2.2
-> **Status:** FINALIZED (v2.2 Priority-Based Summary Cards & Inline Edit Mode)
+> **Document Version:** 2.4
+> **Status:** FINALIZED (v2.3 Lab Report Pipeline + v2.4 Pipeline Integrity & LLM Grounding)
 > **ORM:** SQLAlchemy 2.0 (declarative)
 > **Validation:** Pydantic v2
 > **DB:** SQLite (local) → PostgreSQL (cloud)
@@ -15,16 +15,16 @@ Patient (1) ──────< (N) Encounter
                           │
                           ├──< (N) Document
                           │         │
-                          │         └──< (N) ExtractedData
+                          │         └──< (N) ExtractedData (Enhanced Lab Schema + Warnings)
                           │
                           ├──< (N) Medication
                           │
                           ├──< (N) TimelineEvent
                           │
-                          ├──< (1) ExaminationFindings  [NEW in v2.1]
+                          ├──< (1) ExaminationFindings
                           │
                           └──< (N) DischargeSummary (Discharge / Consultation)
-                                    │
+                                    │ (missing_expected_tests)
                                     └──< (N) SummarySection
                                               │
                                               └──< (N) EvidenceLink
@@ -65,7 +65,7 @@ class Patient(BaseModel):
     emergency_contact_name: Mapped[Optional[str]] = mapped_column(String(200))
     emergency_contact_phone: Mapped[Optional[str]] = mapped_column(String(20))
 
-    # NEW in v2.1: Referral and insurance metadata
+    # Referral and insurance metadata
     referring_doctor: Mapped[Optional[str]] = mapped_column(String(200))
     referring_hospital: Mapped[Optional[str]] = mapped_column(String(200))
     insurance_provider: Mapped[Optional[str]] = mapped_column(String(200))
@@ -87,7 +87,6 @@ class Encounter(BaseModel):
     status: Mapped[str] = mapped_column(String(20), default="active")
     # Status: active | discharged | summary_draft | summary_approved
 
-    # NEW in v2.1: Encounter classification
     encounter_type: Mapped[str] = mapped_column(String(50), default="inpatient")
     # Types: inpatient | outpatient_consultation | follow_up
 
@@ -120,18 +119,23 @@ class Document(BaseModel):
     page_count: Mapped[Optional[int]]
     document_type: Mapped[Optional[str]] = mapped_column(String(50))
     # Document type (AI-classified): discharge_summary | echo_report | cath_report |
-    #   lab_report | prescription | progress_note | operative_note | referral_letter
+    #   lab_report | prescription | progress_note | operative_note | referral_letter | imaging_report | ecg_report
 
-    # NEW in v2.1: External medical records tagging
-    source_hospital: Mapped[Optional[str]] = mapped_column(String(200))  # Hospital/Clinic where document originated
-    document_date: Mapped[Optional[date]]  # Date when document was originally issued
-    is_external: Mapped[bool] = mapped_column(default=False)  # True if historical/external record
+    source_hospital: Mapped[Optional[str]] = mapped_column(String(200))
+    document_date: Mapped[Optional[date]]
+    is_external: Mapped[bool] = mapped_column(default=False)
 
     raw_text: Mapped[Optional[str]] = mapped_column(Text)  # Full extracted text
     ocr_confidence: Mapped[Optional[float]]  # 0.0 to 1.0 for scanned docs
     extraction_status: Mapped[str] = mapped_column(String(20), default="pending")
     # Status: pending | processing | completed | failed | low_quality
     extraction_error: Mapped[Optional[str]] = mapped_column(Text)
+
+    # NEW in v2.3 / v2.4: Structured tables and extraction audit fields
+    structured_tables: Mapped[Optional[list]] = mapped_column(JSON)  # Table matrices extracted by pdfplumber
+    extraction_method: Mapped[Optional[str]] = mapped_column(String(50))  # pymupdf | pdfplumber | tesseract_ocr | pymupdf+pdfplumber
+    extracted_char_count: Mapped[Optional[int]] = mapped_column(Integer, default=0)
+    extraction_attempts: Mapped[Optional[list]] = mapped_column(JSON)  # Array of attempt logs with method, char count, confidence
 
     # Relationships
     encounter: Mapped["Encounter"] = relationship(back_populates="documents")
@@ -154,6 +158,9 @@ class ExtractedData(BaseModel):
     verified_at: Mapped[Optional[datetime]]
     original_text_snippet: Mapped[Optional[str]] = mapped_column(Text)  # Source text from document
     page_number: Mapped[Optional[int]]
+
+    # NEW in v2.3 / v2.4: Deterministic validation warnings
+    extraction_warnings: Mapped[Optional[list]] = mapped_column(JSON)  # Array of sanity check and range warnings
 
     # Relationships
     document: Mapped["Document"] = relationship(back_populates="extracted_data")
@@ -460,9 +467,40 @@ class DischargeSummaryDetailResponse(BaseModel):
     generation_time_seconds: Optional[float] = None
     flags_count: int
     critical_alerts: list[CriticalAlert] = []  # Auto-computed server-side from extracted clinical data
+    missing_expected_tests: list[str] = []  # NEW in v2.3: missing cardiac panels
     sections: list[SummarySectionResponse] = []
     created_at: datetime
     updated_at: datetime
+```
+
+### 3.5 Enhanced Lab Result Extraction Schema (NEW in v2.3 / v2.4)
+
+```python
+class LabResultItem(BaseModel):
+    test_name: str  # Exact printed test name
+    standardized_name: str  # Normalized name from TEST_NAME_MAP
+    category: str  # CBC, LFT, RFT, Lipid, Thyroid, Cardiac, Coagulation, Urine, Diabetes, Iron, Electrolytes, Other
+    value: Union[float, str]
+    value_numeric: Optional[float] = None
+    unit: str
+    standardized_unit: str
+    reference_range_text: Optional[str] = None
+    reference_low: Optional[float] = None
+    reference_high: Optional[float] = None
+    is_abnormal: bool = False
+    abnormality_direction: Optional[Literal["high", "low", "normal", "critical_high", "critical_low"]] = None
+    flag_as_printed: Optional[str] = None  # "H", "L", "*", etc.
+    clinical_significance: Literal["normal", "borderline", "abnormal", "critical"] = "normal"
+    confidence: float = 1.0
+
+class LabReportExtractionData(BaseModel):
+    report_metadata: dict  # lab_name, report_date, patient_name_on_report, sample_type, etc.
+    test_count: int
+    abnormal_count: int
+    critical_count: int
+    categories_found: list[str]
+    overall_confidence: float
+    results: list[LabResultItem]
 ```
 
 ---
@@ -470,3 +508,26 @@ class DischargeSummaryDetailResponse(BaseModel):
 ## 4. Indian Medical Data Handling
 
 *(Includes existing mappings for `INDIAN_BRAND_MAP`, `INDIAN_DATE_FORMATS`, and `MEDICAL_ABBREVIATIONS`)*
+
+---
+
+## 5. NEW in v2.3 — Lab Reference Configuration (`app/config/lab_reference.py`)
+
+### 5.1 Standard Test Name Mapping (`TEST_NAME_MAP`)
+Maps regional, brand, and typographical variants of Indian lab tests to standardized names (e.g., `Haemoglobin` / `Hb` $\rightarrow$ `Hemoglobin`, `S. Creatinine` $\rightarrow$ `Creatinine`, `Total Leucocyte Count` $\rightarrow$ `WBC`, `SGOT` $\rightarrow$ `AST`, `SGPT` $\rightarrow$ `ALT`, `TLC` $\rightarrow$ `WBC`, `GRBS` $\rightarrow$ `Random Glucose`).
+
+### 5.2 Standard Unit Normalization (`UNIT_NORMALIZATION`)
+Normalizes variant units (e.g., `gm/dL` / `gm%` $\rightarrow$ `g/dL`, `lakhs/cumm` $\rightarrow$ `x10⁵/µL`, `cells/cumm` $\rightarrow$ `cells/µL`, `mg/dl` $\rightarrow$ `mg/dL`, `umol/L` $\rightarrow$ `µmol/L`, `uIU/mL` $\rightarrow$ `µIU/mL`).
+
+### 5.3 Fallback Reference Ranges (`STANDARD_REFERENCE_RANGES`)
+Default reference intervals applied only when a report omits reference bounds, supporting gender stratification (e.g., Hemoglobin Male $13.0 - 17.0\,\text{g/dL}$, Female $12.0 - 15.0\,\text{g/dL}$; Fasting Glucose $70 - 100\,\text{mg/dL}$; Potassium $3.5 - 5.0\,\text{mEq/L}$).
+
+### 5.4 Cardiology Expected Panels (`CARDIOLOGY_EXPECTED_PANELS`)
+Standard panel checklist used by Node 3.5 to determine `missing_expected_tests`:
+- **Cardiac Markers:** `Troponin I`, `Troponin T`, `hs-Troponin`, `CK-MB`, `BNP`, `NT-proBNP`
+- **Renal Function:** `Creatinine`, `BUN`
+- **Electrolytes:** `Sodium`, `Potassium`, `Magnesium`, `Chloride`
+- **CBC:** `Hemoglobin`, `WBC`, `Platelets`
+- **Coagulation:** `PT`, `INR`, `aPTT`
+- **Metabolic & Lipid:** `Fasting Glucose`, `HbA1c`, `Total Cholesterol`, `LDL`, `HDL`, `Triglycerides`
+- **Liver & Thyroid:** `AST`, `ALT`, `TSH`

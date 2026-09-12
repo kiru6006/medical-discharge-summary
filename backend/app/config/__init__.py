@@ -2,9 +2,8 @@ import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 # Project root resolution
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 ROOT_DIR = BACKEND_DIR.parent
 
 
@@ -20,7 +19,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     APP_NAME: str = "Cardiology Discharge Summary Agent"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "2.4.0"
 
     # Database
     DATABASE_URL: str = f"sqlite:///{ROOT_DIR}/data/cardio.db"

@@ -1,6 +1,6 @@
 # UI Specification — React Frontend
 
-> **Status:** FINALIZED — v2.2 (Priority-Based Summary Cards & Inline Edit Mode)
+> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
 > **Framework:** React 18 + TypeScript + Vite
 > **Components:** shadcn/ui + Tailwind CSS
 > **State:** Zustand (stores) + TanStack Query (server state)
@@ -25,6 +25,38 @@ Status & Priority Colors:
   Info / Edit:     #2563EB (blue-600)  - focus rings, "Edited ✏️" badges
   External Record: #7C3AED (purple-600)- external document tags
 ```
+
+---
+
+## 6. NEW in v2.3 & v2.4 — Document Pipeline & Lab Card UI Enhancements
+
+### 6.1 Document Upload Status & Action Chips (`DocumentList.tsx`)
+Each document card in the Documents tab displays extraction telemetry:
+- ✅ **`Extracted (N items)`** (Green `bg-emerald-950/60 text-emerald-400 border-emerald-800`): Successful verification.
+- ⚠️ **`Warnings (M)`** (Amber `bg-amber-950/60 text-amber-400 border-amber-800`): Extracted, but with sanity/unit flags.
+- ❌ **`Extraction Failed`** (Red `bg-red-950/60 text-red-400 border-red-800`): Non-medical, empty, or unreadable scan.
+- 🔄 **`Re-extract` Button**: Calls `POST /documents/:id/re-extract` to retry extraction with updated parser heuristics.
+
+### 6.2 Summary Generation Gate & Partial Data Warnings
+- **Summary Generation Blocker**: If 100% of uploaded documents have `extraction_status="failed"` or zero extracted clinical data exists, the **"Generate Discharge / Consultation Summary"** button is disabled with tooltip: *"Cannot generate summary — no valid medical data extracted from uploaded documents."*
+- **Partial Data Banner**: If some documents failed while others succeeded: *"⚠️ Summary generated from N of M documents. K documents had extraction failures."*
+
+### 6.3 Category-Grouped Lab Card & Visual Reference Bars (`LabTableEditor.tsx`, `SummaryCard.tsx`)
+- **10 Collapsible Clinical Panels**:
+  - 🫀 Cardiac Markers (`Troponin`, `CK-MB`, `BNP`)
+  - 🩸 CBC (`Hb`, `WBC`, `Platelets`, `RBC`, `PCV`)
+  - 🧪 Renal Function (`Creatinine`, `BUN`, `eGFR`, `Uric Acid`)
+  - ⚗️ Liver Function (`AST`, `ALT`, `ALP`, `Bilirubin`, `Albumin`)
+  - 🔬 Lipid Profile (`Total Cholesterol`, `LDL`, `HDL`, `Triglycerides`)
+  - ⚡ Electrolytes (`Sodium`, `Potassium`, `Chloride`, `Calcium`, `Magnesium`)
+  - 🦋 Thyroid (`TSH`, `T3`, `T4`)
+  - 🩹 Coagulation (`PT`, `INR`, `aPTT`)
+  - 🧬 Diabetes (`FBS`, `PPBS`, `HbA1c`)
+  - 🔗 Iron Studies (`Serum Iron`, `TIBC`, `Ferritin`)
+- **Abnormality Indicators**: `▲` (high), `▼` (low), `▲▲` (critical high), `▼▼` (critical low).
+- **Visual Horizontal Range Bar**: Inline visual bar indicating where the patient's value lies relative to the lower and upper reference bounds (green in-range, amber near cutoff, red out-of-range).
+- **Missing Expected Tests Section**: Below the table, displays non-blocking informational cards for unextracted cardiac tests.
+- **Extraction Warning Banners**: Flags any numerical sanity warnings with direct links to view source documents.
 
 ### 1.2 Typography & Sizing
 

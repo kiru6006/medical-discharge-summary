@@ -22,6 +22,7 @@ import { TimelineView } from "@/components/timeline/TimelineView";
 import { AuditLog } from "@/components/audit/AuditLog";
 import { ExaminationForm } from "@/components/examination/ExaminationForm";
 import { MedicalHistoryView } from "@/components/history/MedicalHistoryView";
+import { LabSummaryView } from "@/components/summary/LabSummaryView";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 
@@ -51,10 +52,11 @@ export const PatientDetailPage: React.FC = () => {
       setPatient(p);
 
       const encs = await api.getPatientEncounters(mrn);
-      setEncounters(encs.items);
+      setEncounters(Array.isArray(encs) ? encs : (encs as any).items || []);
 
-      if (encs.items.length > 0) {
-        const initialEncId = encs.items[0].id;
+      const encList = Array.isArray(encs) ? encs : (encs as any).items || [];
+      if (encList.length > 0) {
+        const initialEncId = encList[0].id;
         setSelectedEncounterId(initialEncId);
         await loadEncounterDetails(initialEncId);
       }
@@ -87,7 +89,7 @@ export const PatientDetailPage: React.FC = () => {
 
       // Also fetch audit logs for this encounter / patient
       const logs = await api.getAuditLogs(1, 30).catch(() => ({ items: [] }));
-      setAuditLogs(logs.items);
+      setAuditLogs((logs as any).items || []);
     } catch (err) {
       console.error("Failed to load encounter details:", err);
     }
@@ -163,10 +165,14 @@ export const PatientDetailPage: React.FC = () => {
       {/* Main Tabbed Interface */}
       {selectedEncounterId ? (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid grid-cols-7 w-full max-w-4xl bg-slate-200/80 p-1 rounded-xl">
+          <TabsList className="grid grid-cols-8 w-full max-w-5xl bg-slate-200/80 p-1 rounded-xl">
             <TabsTrigger value="summary" className="flex items-center gap-1.5 text-xs font-semibold">
               <Sparkles className="h-3.5 w-3.5 text-blue-600" />
               Summary
+            </TabsTrigger>
+            <TabsTrigger value="labs" className="flex items-center gap-1.5 text-xs font-semibold">
+              <span className="h-3.5 w-3.5 text-teal-600 font-bold">🧪</span>
+              Labs Panel
             </TabsTrigger>
             <TabsTrigger value="exam" className="flex items-center gap-1.5 text-xs font-semibold">
               <Stethoscope className="h-3.5 w-3.5 text-indigo-600" />
@@ -203,7 +209,12 @@ export const PatientDetailPage: React.FC = () => {
             />
           </TabsContent>
 
-          {/* TAB 2: Physical Examination */}
+          {/* TAB 2: Structured Cardiology Labs Panel */}
+          <TabsContent value="labs" className="mt-6">
+            <LabSummaryView encounterId={selectedEncounterId} />
+          </TabsContent>
+
+          {/* TAB 3: Physical Examination */}
           <TabsContent value="exam" className="mt-6">
             <ExaminationForm
               encounterId={selectedEncounterId}
@@ -211,12 +222,12 @@ export const PatientDetailPage: React.FC = () => {
             />
           </TabsContent>
 
-          {/* TAB 3: Longitudinal History & External Records */}
+          {/* TAB 4: Longitudinal History & External Records */}
           <TabsContent value="history" className="mt-6">
             <MedicalHistoryView mrn={patient.mrn} />
           </TabsContent>
 
-          {/* TAB 4: Documents */}
+          {/* TAB 5: Documents */}
           <TabsContent value="documents" className="mt-6 space-y-6">
             <UploadZone
               encounterId={selectedEncounterId}
@@ -225,10 +236,11 @@ export const PatientDetailPage: React.FC = () => {
             <DocumentList
               documents={documents}
               onDeleted={() => loadEncounterDetails(selectedEncounterId)}
+              onUpdated={() => loadEncounterDetails(selectedEncounterId)}
             />
           </TabsContent>
 
-          {/* TAB 5: Medications */}
+          {/* TAB 6: Medications */}
           <TabsContent value="medications" className="mt-6">
             <MedTable
               medications={medications}
@@ -236,12 +248,12 @@ export const PatientDetailPage: React.FC = () => {
             />
           </TabsContent>
 
-          {/* TAB 6: Timeline */}
+          {/* TAB 7: Timeline */}
           <TabsContent value="timeline" className="mt-6">
             <TimelineView events={timeline} />
           </TabsContent>
 
-          {/* TAB 7: Audit Log */}
+          {/* TAB 8: Audit Log */}
           <TabsContent value="audit" className="mt-6">
             <AuditLog logs={auditLogs} />
           </TabsContent>
@@ -254,3 +266,4 @@ export const PatientDetailPage: React.FC = () => {
     </div>
   );
 };
+

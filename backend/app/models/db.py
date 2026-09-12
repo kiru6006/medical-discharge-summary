@@ -107,6 +107,12 @@ class Document(BaseModel):
     # Status: pending | processing | completed | failed | low_quality
     extraction_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    # NEW in v2.3 & v2.4: Table parsing, extraction method telemetry & audit
+    structured_tables: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+    extraction_method: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    extracted_char_count: Mapped[Optional[int]] = mapped_column(Integer, default=0, nullable=True)
+    extraction_attempts: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+
     # Relationships
     encounter: Mapped["Encounter"] = relationship("Encounter", back_populates="documents")
     extracted_data: Mapped[list["ExtractedData"]] = relationship(
@@ -127,6 +133,9 @@ class ExtractedData(BaseModel):
     verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     original_text_snippet: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     page_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    # NEW in v2.3 & v2.4: Extraction sanity warnings
+    extraction_warnings: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
 
     # Relationships
     document: Mapped["Document"] = relationship("Document", back_populates="extracted_data")

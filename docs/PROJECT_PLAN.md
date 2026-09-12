@@ -1,9 +1,9 @@
 # Project Execution Plan
 
-> **Status:** FINALIZED — v2.2 (Priority-Based Summary Cards & Inline Edit Mode)
-> **Duration:** 18 working days (Includes Phase 1–3, v2.1 Extensions + v2.2 Priority Card System)
+> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
+> **Duration:** 21 working days (Includes Phase 1–5, v2.1 Extensions, v2.2 Priority Cards, v2.3 Lab Pipeline + v2.4 Pipeline Integrity)
 > **Tool:** Claude Code
-> **Quality Gates:** 3 checkpoints
+> **Quality Gates:** 4 checkpoints
 
 ---
 
@@ -99,3 +99,27 @@
 □ UC-08: Approve and download official PDF
 □ UC-09: Audit log tracks registration, external uploads, exam saves, edits, and approvals
 ```
+
+---
+
+## Phase 5: Lab Pipeline & Pipeline Integrity Hardening (Days 19–21) [NEW in v2.3 / v2.4]
+
+### Day 19 — Dual Parser Strategy & Extraction Verification Gate (v2.3/v2.4)
+- Install `pdfplumber 0.11+` for table-aware PDF extraction.
+- Enhanced image preprocessing (adaptive threshold, deskew, noise removal) and OCR character normalization ($O \leftrightarrow 0, l \leftrightarrow 1$).
+- Extraction verification gate: length $> 50$ chars, $\ge 3$ clinical keywords (`patient`, `diagnosis`, `report`, `test`, `result`, `mg`, `doctor`, `hospital`, `blood`, `urine`, `echo`, `medication`, `dose`).
+- Safe PII stripper: preserves clinical numbers, dates, ages, and drug names; aborts if $>50\%$ text stripped.
+- Database migration for `structured_tables`, `extraction_method`, `extracted_char_count`, and `extraction_attempts`.
+
+### Day 20 — Strict Grounding, Specialized Prompts & Node 3.5 Lab Validation
+- Embed universal `GROUNDING RULES` across all extraction and summary prompts.
+- Implement 10 specialized extraction prompt templates (`extract_lab_report.py`, `extract_echo_report.py`, `extract_cath_report.py`, `extract_discharge_summary.py`, `extract_prescription.py`, `extract_progress_note.py`, `extract_operative_note.py`, `extract_referral.py`, `extract_imaging.py`, `extract_ecg_text.py`).
+- Implement static reference configuration `backend/app/config/lab_reference.py` (`TEST_NAME_MAP`, `UNIT_NORMALIZATION`, `STANDARD_REFERENCE_RANGES`, `CARDIOLOGY_EXPECTED_PANELS`).
+- Implement `node_03_5_validate.py` (sanity limits, decimal corrections, reference discrepancies, missing cardiology panels).
+- Node 9 hallucination detector: rejects summary if $\ge 2$ ungrounded claims detected.
+
+### Day 21 — Diagnostics, Summary Blocker & Visual Lab Cards (🚧 QUALITY GATE 4)
+- Diagnostic endpoints: `GET /documents/:id/diagnostic`, `GET /encounters/:id/pipeline-status`, `POST /documents/:id/re-extract`, `GET /encounters/:id/lab-summary`.
+- Summary Generation Blocker: disables generate button when 100% extractions failed.
+- Visual Lab Card: 10 category groups, abnormality markers (`▲`, `▼`), and inline visual range bars.
+- 🚧 **QUALITY GATE 4**: 100% pytest suite pass rate across 16 test modules and zero-hallucination validation on corrupted/empty PDFs.

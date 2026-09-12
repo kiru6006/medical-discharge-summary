@@ -205,8 +205,14 @@ class SummaryService:
             stmt = stmt.where(Document.id.in_(data.document_ids))
         documents = list(self.db.execute(stmt).scalars().all())
 
-        raw_texts = [d.raw_text or "" for d in documents if d.raw_text]
-        doc_ids = [d.id for d in documents]
+        if documents and all(d.extraction_status == "failed" for d in documents):
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot generate summary — all uploaded documents failed extraction verification. Please check document quality and re-upload."
+            )
+
+        raw_texts = [d.raw_text or "" for d in documents if d.raw_text and d.extraction_status != "failed"]
+        doc_ids = [d.id for d in documents if d.extraction_status != "failed"]
 
         # 2. Fetch previous medications for reconciliation
         prev_meds_stmt = select(Medication).where(Medication.encounter_id == data.encounter_id, Medication.is_deleted == False)
@@ -861,12 +867,80 @@ class SummaryService:
         ).scalar_one_or_none()
         if not summary:
             raise HTTPException(status_code=404, detail=f"Summary {summary_id} not found")
-
-        encounter = summary.encounter
+        encounter = self.encounter_repo.get_by_id(summary.encounter_id)
         patient = encounter.patient if encounter else None
+        from app.services.pdf_export_service import PdfExportService
+        return PdfExportService.generate_pdf(summary, patient, encounter)
 
-        if not patient or not encounter:
-            raise HTTPException(status_code=400, detail="Missing patient/encounter details for PDF export")
+    def get_lab_summary(self, encounter_id: int) -> dict:
+        """
+        Returns structured lab results grouped by clinical category with abnormality flags,
+        reference ranges, missing expected cardiac tests, and extraction warnings.
+        """
+        # Fetch all lab_result extracted data items for documents in this encounter
+        stmt = (
+            select(ExtractedData, Document)
+            .join(Document, ExtractedData.document_id == Document.id)
+            .where(
+                Document.encounter_id == encounter_id,
+                Document.is_deleted == False,
+                ExtractedData.data_type == "lab_result"
+            )
+        )
+        rows = self.db.execute(stmt).all()
 
-        return PdfExportService.generate_pdf(summary=summary, patient=patient, encounter=encounter)
+        categories: dict[str, list[dict]] = {}
+        all_warnings: list[str] = []
+        seen_tests: set[str] = set()
+
+        from app.config.lab_reference import CARDIOLOGY_EXPECTED_PANELS
+
+        for ext_data, doc in rows:
+            data = ext_data.data or {}
+            cat = data.get("category") or "Other"
+            std_name = data.get("standardized_name") or data.get("test_name", "")
+            seen_tests.add(std_name)
+
+            if ext_data.extraction_warnings:
+                all_warnings.extend(ext_data.extraction_warnings)
+
+            item = {
+                "test_name": data.get("test_name", ""),
+                "standardized_name": std_name,
+                "category": cat,
+                "value": data.get("value"),
+                "value_numeric": data.get("value_numeric"),
+                "unit": data.get("unit", ""),
+                "standardized_unit": data.get("standardized_unit", ""),
+                "reference_range_text": data.get("reference_range_text"),
+                "reference_low": data.get("reference_low"),
+                "reference_high": data.get("reference_high"),
+                "is_abnormal": data.get("is_abnormal", False),
+                "abnormality_direction": data.get("abnormality_direction", "normal"),
+                "flag_as_printed": data.get("flag_as_printed"),
+                "clinical_significance": data.get("clinical_significance", "normal"),
+                "confidence": ext_data.confidence or 1.0,
+                "source_document_id": doc.id,
+                "source_file_name": doc.file_name,
+            }
+
+            if cat not in categories:
+                categories[cat] = []
+            categories[cat].append(item)
+
+        missing_tests: list[str] = []
+        for panel_name, expected_list in CARDIOLOGY_EXPECTED_PANELS.items():
+            for test in expected_list:
+                if test not in seen_tests:
+                    missing_tests.append(f"{test} ({panel_name})")
+
+        return {
+            "encounter_id": encounter_id,
+            "categories": categories,
+            "trends": {},
+            "missing_expected_tests": missing_tests,
+            "extraction_warnings_count": len(all_warnings),
+            "extraction_warnings": all_warnings,
+        }
+
 

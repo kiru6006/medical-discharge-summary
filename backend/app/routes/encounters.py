@@ -8,10 +8,12 @@ from app.services.medication_service import MedicationService
 from app.services.timeline_service import TimelineService
 from app.services.examination_service import ExaminationService
 from app.repositories.extracted_data_repo import ExtractedDataRepository
+from app.services.summary_service import SummaryService
 from app.models.schemas import (
     EncounterCreate, EncounterUpdate, EncounterResponse, EncounterDetailResponse,
     DocumentResponse, MedicationResponse, TimelineEventResponse, ExtractedDataResponse,
-    ExaminationFindingsCreate, ExaminationFindingsResponse
+    ExaminationFindingsCreate, ExaminationFindingsResponse,
+    PipelineStatusResponse, LabSummaryResponse
 )
 
 router = APIRouter(prefix="/encounters", tags=["Encounters"])
@@ -92,4 +94,19 @@ def save_examination_findings(
     """Create or update physical examination findings for encounter."""
     service = ExaminationService(db)
     return service.save_examination_findings(encounter_id=id, data=data)
+
+
+@router.get("/{id}/pipeline-status", response_model=PipelineStatusResponse)
+def get_pipeline_status(id: int, db: Session = Depends(get_db)):
+    """Get extraction health, document statuses, and summary generation blocker state."""
+    service = DocumentService(db)
+    return service.get_pipeline_status(id)
+
+
+@router.get("/{id}/lab-summary", response_model=LabSummaryResponse)
+def get_lab_summary(id: int, db: Session = Depends(get_db)):
+    """Get structured lab results grouped by category with reference ranges and abnormality flags."""
+    service = SummaryService(db)
+    return service.get_lab_summary(id)
+
 

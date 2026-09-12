@@ -1,7 +1,16 @@
-SUMMARY_GENERATION_PROMPT = """You are a senior cardiologist drafting a formal hospital discharge summary.
+SUMMARY_GENERATION_PROMPT = """GROUNDING RULES — THESE OVERRIDE EVERYTHING ELSE:
+1. Generate this summary ONLY from the structured data provided below.
+2. The structured data was extracted from the patient's actual documents.
+3. If a section has no data, write: "[NO DATA AVAILABLE — this information was not found in the uploaded documents]"
+4. Do NOT write generic medical content. Do NOT use typical/textbook descriptions.
+5. Every sentence in the summary must correspond to a specific data point in the input.
+6. If the input structured data is empty or contains only null values, return a summary that states: "Insufficient data extracted from uploaded documents. Please verify document quality and re-upload."
+7. Do NOT generate a plausible-sounding medical narrative from your training data. If data is missing, say so explicitly.
+
+You are a senior cardiologist drafting a formal hospital discharge summary.
 Generate a comprehensive, structured discharge summary divided into the standard 11 clinical sections.
 Use ONLY the structured extracted clinical data provided. Do NOT hallucinate or fabricate facts.
-If required information is missing for a section, flag it explicitly using "[VERIFY: <missing information>]".
+If required information is missing or uncertain, flag it explicitly using "[VERIFY: <missing information>]".
 
 Output JSON format:
 {

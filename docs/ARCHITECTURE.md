@@ -1,10 +1,10 @@
 # Cardiology Discharge Summary Agent — Architecture Specification
 
-> **Document Version:** 2.2
-> **Last Updated:** 2026-09-11
-> **Status:** FINALIZED (v2.2 Priority-Based Summary Cards & Inline Edit Mode)
+> **Document Version:** 2.4
+> **Last Updated:** 2026-09-12
+> **Status:** FINALIZED (v2.3 Lab Report Pipeline + v2.4 Pipeline Integrity & LLM Grounding)
 > **Reviewed As:** Sr Tech Architect · Sr Solution Architect · Sr Principal Engineer
-> **Changes in v2.2:** Added Priority-Based Summary Cards with Inline Edit Mode, Critical Alerts Bar, and UI latency targets.
+> **Changes in v2.4:** Added End-to-End Extraction Verification Gate, Strict LLM Grounding Enforcement, 10 Document Type-Specific Extractor Prompts, Dual Parser Strategy (pdfplumber + PyMuPDF), Node 3.5 Deterministic Lab Validation, and Node 9 Hallucination Detection.
 
 ---
 
@@ -16,6 +16,7 @@ Web application that assists cardiologists in generating, reviewing, and approvi
 
 > **AI is a drafting tool, not a decision-maker.**
 > Cardiologist reviews, corrects, approves every output. System never auto-publishes, auto-diagnoses, or auto-prescribes.
+> **Zero Hallucination Rule:** The LLM must NEVER generate clinical content from training data. All extraction and summary generation is strictly grounded in verified document text. If extraction yields no usable clinical text, the system fails clearly rather than hallucinating.
 
 ### 1.2 Design Philosophy
 
@@ -25,6 +26,7 @@ Web application that assists cardiologists in generating, reviewing, and approvi
 - **5-click workflow:** Login → Register / Search Patient → Upload/Select Records → Generate Summary → Review + Approve.
 - **Workflow agent, not chatbot:** No conversational UI. Deterministic pipeline with structured outputs.
 - **Audit-complete:** Every AI action, doctor correction, approval logged with before/after state.
+- **Extraction-Before-Generation Gate:** Summary generation is strictly BLOCKED until at least one document has successful, verified extraction.
 
 ### 1.3 Clinical Use Cases Matrix
 
@@ -42,6 +44,10 @@ Web application that assists cardiologists in generating, reviewing, and approvi
 | **UC-10** | **First-Time Patient Registration** | Register new walk-in patient, auto-generate MRN, and create initial encounter | Front-Desk / Doctor |
 | **UC-11** | **External Records Intake** | Tag and process historical records from other hospitals (with source hospital and date) | Cardiologist / Front-Desk |
 | **UC-12** | **Outpatient Consultation Summary** | Generate consultation summary from external records + structured examination findings | Cardiologist |
+| **UC-13** | **Lab Report Processing & Validation** | Table-aware parsing (pdfplumber), OCR numerical error correction, and deterministic validation (Node 3.5) | Cardiologist / Lab Staff |
+| **UC-14** | **Extraction Diagnostics & Recovery** | Full pipeline inspection, per-document diagnostics, and one-click re-extraction | Attending Doctor / Support |
+
+---
 
 ---
 
@@ -256,3 +262,103 @@ LLM receives: "Patient [P1], aged 62, male, presented with..."
 3. Doctor clicks **"Generate Discharge Summary"** $\rightarrow$ Agent runs 11-section Discharge Workflow.
 4. Doctor resolves `[VERIFY]` tags, checks 4-Pillar guideline compliance, and approves summary.
 5. Official Discharge Summary PDF generated with hospital seals.
+
+---
+
+## ## NEW in v2.3 — Lab Report Pipeline Architecture
+
+### 1. Dual PDF Parser Strategy
+- **pdfplumber (v0.11+)**: Dedicated table-aware PDF parser. Extracts row-column aligned tabular matrices for lab panels (CBC, LFT, RFT, Lipid).
+- **PyMuPDF (fitz)**: High-speed text stream parser for narrative documents (discharge summaries, referral letters).
+- **Adaptive Fallback**: For each uploaded PDF page, the pipeline attempts `pdfplumber.extract_tables()` first. If tabular structures are found, structured table JSON is preserved; otherwise, PyMuPDF plain text extraction is used.
+
+### 2. Node 3.5 Deterministic Validation Layer
+- Operates immediately after extraction without LLM overhead.
+- Compares numerical results against sanity limits and reference intervals.
+- Detects OCR decimal errors ($132\,\text{g/dL} \rightarrow 13.2\,\text{g/dL}$ check) and flags discrepancies.
+- Computes `missing_expected_tests` against standard cardiology diagnostic panels.
+
+---
+
+## ## NEW in v2.4 — Pipeline Integrity & LLM Grounding Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    Document Extraction & Verification Pipeline              │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      │
+                         ┌────────────▼────────────┐
+                         │   File Upload & Format   │
+                         └────────────┬────────────┘
+                                      │
+            ┌─────────────────────────┼─────────────────────────┐
+            │                         │                         │
+            ▼                         ▼                         ▼
+   ┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
+   │ Table-Heavy PDF │       │  Narrative PDF  │       │  Scanned Image  │
+   │  (pdfplumber)   │       │    (PyMuPDF)    │       │ (Preproc + OCR) │
+   └────────┬────────┘       └────────┬────────┘       └────────┬────────┘
+            │                         │                         │
+            └─────────────────────────┼─────────────────────────┘
+                                      │
+                                      ▼
+                   ┌──────────────────────────────────────┐
+                   │    Document Text Verification Gate   │
+                   │    • Char count > 50 chars           │
+                   │    • >= 3 Medical Keywords           │
+                   │    • Non-ASCII garbage ratio < 20%   │
+                   └──────────────────┬───────────────────┘
+                                      │
+                     ┌────────────────┴────────────────┐
+                     │ Passed                          │ Failed
+                     ▼                                 ▼
+        ┌─────────────────────────┐       ┌─────────────────────────┐
+        │ Safe PII Stripper       │       │ extraction_status=FAILED│
+        │ • Retains Clinical Data │       │ Block Summary Button    │
+        └────────────┬────────────┘       └─────────────────────────┘
+                     │
+                     ▼
+        ┌─────────────────────────┐
+        │ Node 2: Classifier      │
+        └────────────┬────────────┘
+                     │
+     ┌───────────────┼───────────────┬───────────────┐
+     ▼               ▼               ▼               ▼
+┌──────────┐   ┌──────────┐    ┌──────────┐    ┌──────────┐
+│Lab Report│   │Echo /Cath│    │Prescript │    │Discharge │ (10 Type-Specific
+│Extractor │   │Extractor │    │Extractor │    │Extractor │  Prompt Handlers)
+└────┬─────┘   └────┬─────┘    └────┬─────┘    └────┬─────┘
+     │              │               │               │
+     ▼              └───────────────┼───────────────┘
+┌──────────┐                        │
+│Node 3.5  │                        │
+│Lab Valid.│                        │
+└────┬─────┘                        │
+     │                              │
+     └──────────────┬───────────────┘
+                    ▼
+       ┌──────────────────────────┐
+       │ Reconciliation, Timeline │
+       └────────────┬─────────────┘
+                    │
+                    ▼
+       ┌──────────────────────────┐
+       │ Node 7: Summary Generator│
+       │ (Strict Grounding Rules) │
+       └────────────┬─────────────┘
+                    │
+                    ▼
+       ┌──────────────────────────┐
+       │ Node 9: Quality Check    │
+       │ & Hallucination Detector │
+       └──────────────────────────┘
+```
+
+### 1. Verification Gate Before Downstream Ingestion
+- Checks length ($> 50$ characters), clinical keyword presence ($\ge 3$ terms from `"patient"`, `"diagnosis"`, `"report"`, `"test"`, `"result"`, `"mg"`, `"doctor"`, `"hospital"`, `"date"`, `"blood"`, `"urine"`, `"echo"`, `"history"`, `"discharge"`, `"medication"`, `"dose"`), and OCR confidence.
+- Documents failing verification are tagged `extraction_status="failed"` with actionable diagnostic explanations.
+
+### 2. Strict LLM Grounding & Zero-Hallucination Enforcement
+- All system prompts mandate: extract **ONLY** what is explicitly written in the provided text.
+- If data is absent, the LLM outputs `[NO DATA AVAILABLE — this information was not found in the uploaded documents]`.
+- Node 9 cross-verifies all factual assertions in the summary against extracted data. Summaries with $\ge 2$ ungrounded claims are rejected.

@@ -55,6 +55,20 @@ const serializeLabTable = (rows: LabRow[]): string => {
   return md.trim();
 };
 
+const COMMON_CARDIAC_TESTS = [
+  { name: "Troponin I", unit: "ng/mL", ref: "< 0.04 ng/mL" },
+  { name: "NT-proBNP", unit: "pg/mL", ref: "< 125 pg/mL" },
+  { name: "CK-MB", unit: "ng/mL", ref: "< 5.0 ng/mL" },
+  { name: "Serum Creatinine", unit: "mg/dL", ref: "0.7 - 1.2 mg/dL" },
+  { name: "Serum Potassium", unit: "mEq/L", ref: "3.5 - 5.0 mEq/L" },
+  { name: "Serum Sodium", unit: "mEq/L", ref: "135 - 145 mEq/L" },
+  { name: "Hemoglobin", unit: "g/dL", ref: "13.0 - 17.0 g/dL" },
+  { name: "HbA1c", unit: "%", ref: "< 6.5 %" },
+  { name: "Total Cholesterol", unit: "mg/dL", ref: "< 200 mg/dL" },
+  { name: "LDL Cholesterol", unit: "mg/dL", ref: "< 70 mg/dL (post-ACS)" },
+  { name: "PT / INR", unit: "", ref: "0.8 - 1.2" },
+];
+
 export const LabTableEditor: React.FC<LabTableEditorProps> = ({
   content,
   onChange,
@@ -76,10 +90,10 @@ export const LabTableEditor: React.FC<LabTableEditorProps> = ({
     });
   };
 
-  const addRow = () => {
+  const addRow = (testName = "", refRange = "") => {
     setRows((prev) => [
       ...prev,
-      { test: "", admission: "", discharge: "—", reference: "" },
+      { test: testName, admission: "", discharge: "—", reference: refRange },
     ]);
   };
 
@@ -89,14 +103,36 @@ export const LabTableEditor: React.FC<LabTableEditorProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Quick Add Common Cardiac Tests */}
+      <div className="flex flex-wrap items-center gap-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+        <span className="text-[11px] font-semibold text-slate-500 mr-1">Quick Add:</span>
+        {COMMON_CARDIAC_TESTS.map((t) => {
+          const alreadyAdded = rows.some((r) => r.test.toLowerCase().includes(t.name.toLowerCase()));
+          return (
+            <button
+              key={t.name}
+              disabled={alreadyAdded}
+              onClick={() => addRow(t.name, t.ref)}
+              className={`text-[11px] px-2 py-0.5 rounded-md font-medium transition-all ${
+                alreadyAdded
+                  ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                  : "bg-white text-slate-700 border border-slate-300 hover:border-blue-500 hover:text-blue-600 shadow-2xs"
+              }`}
+            >
+              + {t.name}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
               <th className="py-2.5 px-3">Laboratory Investigation</th>
-              <th className="py-2.5 px-3 w-36">Admission Value</th>
-              <th className="py-2.5 px-3 w-36">Discharge Value</th>
-              <th className="py-2.5 px-3 w-36">Reference Range</th>
+              <th className="py-2.5 px-3 w-40">Admission Value</th>
+              <th className="py-2.5 px-3 w-40">Discharge Value</th>
+              <th className="py-2.5 px-3 w-40">Reference Range</th>
               <th className="py-2.5 px-2 w-10 text-center"></th>
             </tr>
           </thead>
@@ -105,13 +141,21 @@ export const LabTableEditor: React.FC<LabTableEditorProps> = ({
               const isHigh =
                 row.admission.toLowerCase().includes("high") ||
                 row.admission.toLowerCase().includes("elevated") ||
-                row.discharge.toLowerCase().includes("high");
+                row.admission.includes("▲") ||
+                row.discharge.toLowerCase().includes("high") ||
+                row.discharge.includes("▲");
+
+              const isLow =
+                row.admission.toLowerCase().includes("low") ||
+                row.admission.includes("▼") ||
+                row.discharge.toLowerCase().includes("low") ||
+                row.discharge.includes("▼");
 
               return (
                 <tr
                   key={idx}
                   className={`hover:bg-slate-50/80 transition-colors ${
-                    isHigh ? "bg-amber-50/20" : ""
+                    isHigh ? "bg-rose-50/20" : isLow ? "bg-blue-50/20" : ""
                   }`}
                 >
                   <td className="py-2 px-3">
@@ -128,7 +172,7 @@ export const LabTableEditor: React.FC<LabTableEditorProps> = ({
                       onChange={(e) => updateRow(idx, "admission", e.target.value)}
                       placeholder="e.g. 3.4 ng/mL"
                       className={`h-8 text-xs bg-transparent border-slate-200 ${
-                        isHigh ? "text-rose-700 font-semibold" : ""
+                        isHigh ? "text-rose-700 font-semibold" : isLow ? "text-blue-700 font-semibold" : ""
                       }`}
                     />
                   </td>
@@ -168,11 +212,11 @@ export const LabTableEditor: React.FC<LabTableEditorProps> = ({
         <Button
           size="sm"
           variant="outline"
-          onClick={addRow}
+          onClick={() => addRow()}
           className="gap-1.5 text-xs text-sky-700 border-sky-200 hover:bg-sky-50"
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Lab Test Row
+          Add Custom Lab Row
         </Button>
         <div className="text-[11px] text-slate-400">
           {rows.length} Lab investigations documented

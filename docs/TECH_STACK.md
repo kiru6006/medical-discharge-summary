@@ -1,9 +1,10 @@
 # Tech Stack Specification
 
-> **Status:** FINALIZED — v2.2 (Priority-Based Summary Cards & Inline Edit Mode)
+> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
 > **Change from v1:** Removed Electron. Added production serve via FastAPI.
 > **Change in v2.1:** Added Registration, External records ingestion, and Outpatient Consultation summary workflow.
 > **Change in v2.2:** Added Priority Summary Cards, Inline Edit Mode, and Critical Alerts Bar.
+> **Change in v2.3 & v2.4:** Added `pdfplumber` 0.11+ for table-aware PDF extraction, `backend/app/config/lab_reference.py`, Node 3.5 validation node, and 10 document type-specific prompt extractors with strict grounding rules.
 
 ---
 
@@ -43,7 +44,7 @@ table collapsible progress
 
 | Technology | Version | Purpose |
 |---|---|---|
-| Python | 3.12+ | Runtime |
+| Python | 3.11+ | Runtime |
 | FastAPI | 0.111+ | API framework + static file serving (prod) |
 | Uvicorn | 0.30+ | ASGI server |
 | SQLAlchemy | 2.0+ | ORM |
@@ -52,9 +53,10 @@ table collapsible progress
 | LangGraph | 0.2+ | Agent workflow |
 | LangChain Core | 0.2+ | LLM abstractions (minimal) |
 | Anthropic SDK | 0.30+ | Claude API client |
-| PyMuPDF (fitz) | 1.24+ | PDF text extraction |
-| Pytesseract | 0.3+ | OCR for scanned docs |
-| Pillow | 10.x | Image preprocessing |
+| PyMuPDF (fitz) | 1.24+ | Narrative PDF text extraction |
+| pdfplumber | 0.11+ | Table-aware lab report & structured PDF extraction |
+| Pytesseract | 0.3+ | OCR for scanned documents |
+| Pillow | 10.x | Image preprocessing (grayscale, threshold, deskew) |
 | python-dotenv | 1.x | Environment config |
 | python-multipart | 0.x | File upload handling |
 | fpdf2 | 2.x | PDF export generation |
@@ -141,13 +143,16 @@ API Gateway → FastAPI containers (auto-scaled)
 │   │   ├── __init__.py
 │   │   ├── main.py                    # FastAPI app + optional static serving
 │   │   ├── config.py                  # Environment-aware settings
+│   │   ├── config/
+│   │   │   ├── __init__.py
+│   │   │   └── lab_reference.py       # Standard lab mapping, units & panels
 │   │   ├── database.py                # SQLAlchemy engine + session
 │   │   ├── dependencies.py            # FastAPI DI
 │   │   ├── routes/
 │   │   │   ├── __init__.py
 │   │   │   ├── patients.py
 │   │   │   ├── encounters.py
-│   │   │   ├── documents.py
+│   │   │   ├── documents.py           # Upload, diagnostic, re-extract
 │   │   │   ├── summaries.py
 │   │   │   ├── medications.py
 │   │   │   ├── timeline.py
@@ -155,14 +160,12 @@ API Gateway → FastAPI containers (auto-scaled)
 │   │   ├── services/
 │   │   │   ├── __init__.py
 │   │   │   ├── patient_service.py
-│   │   │   ├── document_service.py
-│   │   │   ├── extraction_service.py
+│   │   │   ├── document_service.py    # Dual parser (pdfplumber + fitz + OCR)
+│   │   │   ├── examination_service.py
 │   │   │   ├── summary_service.py
 │   │   │   ├── medication_service.py
 │   │   │   ├── timeline_service.py
 │   │   │   ├── audit_service.py
-│   │   │   ├── llm_service.py
-│   │   │   ├── pii_service.py
 │   │   │   └── pdf_export_service.py
 │   │   ├── repositories/
 │   │   │   ├── __init__.py
@@ -171,7 +174,6 @@ API Gateway → FastAPI containers (auto-scaled)
 │   │   │   ├── encounter_repo.py
 │   │   │   ├── document_repo.py
 │   │   │   ├── extracted_data_repo.py
-│   │   │   ├── summary_repo.py
 │   │   │   ├── medication_repo.py
 │   │   │   └── audit_repo.py
 │   │   └── models/
@@ -180,23 +182,37 @@ API Gateway → FastAPI containers (auto-scaled)
 │   │       └── schemas.py             # Pydantic schemas
 │   ├── agents/
 │   │   ├── __init__.py
+│   │   ├── nodes/
+│   │   │   ├── node_01_pii_strip.py
+│   │   │   ├── node_02_classify.py
+│   │   │   ├── node_03_extract.py
+│   │   │   ├── node_03_5_validate.py  # Deterministic lab validation
+│   │   │   ├── node_04_reconcile.py
+│   │   │   ├── node_05_timeline.py
+│   │   │   ├── node_06_risk_scores.py
+│   │   │   ├── node_07_summarize.py
+│   │   │   ├── node_08_evidence.py
+│   │   │   ├── node_09_quality_check.py # Hallucination detector
+│   │   │   └── node_10_pii_reinsert.py
 │   │   ├── workflows/
-│   │   │   ├── __init__.py
-│   │   │   ├── discharge_workflow.py
+│   │   │   ├── discharge_workflow.py  # Conditional routing & state checks
 │   │   │   └── state.py
 │   │   └── prompts/
-│   │       ├── __init__.py
 │   │       ├── classify_document.py
-│   │       ├── extract_clinical.py
-│   │       ├── generate_summary.py
-│   │       ├── reconcile_meds.py
-│   │       └── link_evidence.py
+│   │       ├── extract_clinical.py    # Grounded generic fallback
+│   │       ├── extract_lab_report.py  # Specialized lab extractor
+│   │       ├── extract_echo_report.py
+│   │       ├── extract_cath_report.py
+│   │       ├── extract_discharge_summary.py
+│   │       ├── extract_prescription.py
+│   │       ├── extract_progress_note.py
+│   │       ├── extract_operative_note.py
+│   │       ├── extract_referral.py
+│   │       ├── extract_imaging.py
+│   │       ├── extract_ecg_text.py
+│   │       └── generate_summary.py    # Zero-hallucination summary prompt
 │   ├── alembic/
 │   ├── tests/
-│   │   ├── conftest.py
-│   │   ├── test_extraction.py
-│   │   ├── test_summary.py
-│   │   └── fixtures/
 │   ├── pyproject.toml
 │   └── .env.example
 │

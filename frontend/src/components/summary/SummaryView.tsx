@@ -5,8 +5,10 @@ import {
   Clock,
   Cpu,
   Layers,
+  AlertTriangle,
+  AlertOctagon,
 } from "lucide-react";
-import { DischargeSummary, VerifyFlagResponse } from "@/types";
+import { DischargeSummary, VerifyFlagResponse, PipelineStatus } from "@/types";
 import { api } from "@/services/api";
 import { Button } from "@/components/ui/button";
 import { SummaryCardGrid } from "./SummaryCardGrid";
@@ -24,6 +26,7 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
   onSummaryLoaded,
 }) => {
   const [summary, setSummary] = useState<DischargeSummary | null>(null);
+  const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +40,12 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const enc = await api.getEncounter(encounterId);
+      const [enc, pStatus] = await Promise.all([
+        api.getEncounter(encounterId),
+        api.getPipelineStatus(encounterId).catch(() => null),
+      ]);
+      setPipelineStatus(pStatus);
+
       if (enc && (enc as any).discharge_summary_id) {
         const sumData = await api.getSummary((enc as any).discharge_summary_id);
         setSummary(sumData);
@@ -104,50 +112,80 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
     );
   }
 
+  const isBlocked = pipelineStatus && !pipelineStatus.summary_generation_possible;
+  const hasDocWarnings = pipelineStatus?.documents?.some(
+    (d) => d.extraction_status === "low_quality" || d.warnings_count > 0
+  );
+
   // Not generated yet
   if (!summary) {
     return (
-      <div className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/20 p-12 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 mb-4 shadow-inner">
-          <Sparkles className="h-8 w-8" />
-        </div>
-        <h3 className="text-lg font-bold text-slate-900">
-          {isOutpatient ? "No Outpatient Consultation Summary Generated" : "No Discharge Summary Generated"}
-        </h3>
-        <p className="mx-auto max-w-lg text-xs text-slate-600 mt-1.5 leading-relaxed">
-          {isOutpatient
-            ? "Synthesize a 10-section outpatient consultation summary with physical examination vitals, external records baseline history, and clinical assessment."
-            : "Synthesize an 11-section structured cardiology discharge summary using our LangGraph pipeline with Indian medication reconciliation and evidence grounding."}
-        </p>
-
-        {error && (
-          <div className="mx-auto mt-4 max-w-md rounded-lg bg-rose-50 p-3 text-xs text-rose-700 border border-rose-200">
-            {error}
+      <div className="space-y-4">
+        {/* Blocker Alert if all documents failed extraction verification */}
+        {isBlocked && (
+          <div className="rounded-2xl border border-rose-300 bg-rose-50 p-6 text-rose-900 shadow-sm">
+            <div className="flex items-start gap-3">
+              <AlertOctagon className="h-6 w-6 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h4 className="font-bold text-sm text-rose-900">
+                  Summary Generation Blocked — Extraction Verification Failed
+                </h4>
+                <p className="text-xs text-rose-700 leading-relaxed">
+                  {pipelineStatus.blockers?.join(" ") ||
+                    "All uploaded documents failed the text extraction verification gate (insufficient length, non-medical content, or unreadable scan). Summary generation requires verified source text to prevent AI hallucinations."}
+                </p>
+                <p className="text-xs text-rose-800 font-medium pt-1">
+                  👉 Go to the <strong>Documents</strong> tab, inspect the raw text/diagnostics, or upload clear digital PDF / high-resolution image reports.
+                </p>
+              </div>
+            </div>
           </div>
         )}
 
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          {isOutpatient ? (
-            <Button
-              size="lg"
-              onClick={() => handleGenerate(false, "consultation")}
-              loading={generating}
-              className="gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white shadow-md shadow-indigo-500/20"
-            >
-              <Sparkles className="h-4 w-4" />
-              Generate 10-Section Consultation Summary
-            </Button>
-          ) : (
-            <Button
-              size="lg"
-              onClick={() => handleGenerate(false, "discharge")}
-              loading={generating}
-              className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-md shadow-blue-500/20"
-            >
-              <Sparkles className="h-4 w-4" />
-              Generate 11-Section Discharge Summary
-            </Button>
+        <div className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/20 p-12 text-center">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 mb-4 shadow-inner">
+            <Sparkles className="h-8 w-8" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-900">
+            {isOutpatient ? "No Outpatient Consultation Summary Generated" : "No Discharge Summary Generated"}
+          </h3>
+          <p className="mx-auto max-w-lg text-xs text-slate-600 mt-1.5 leading-relaxed">
+            {isOutpatient
+              ? "Synthesize a 10-section outpatient consultation summary with physical examination vitals, external records baseline history, and clinical assessment."
+              : "Synthesize an 11-section structured cardiology discharge summary using our LangGraph pipeline with Indian medication reconciliation and evidence grounding."}
+          </p>
+
+          {error && (
+            <div className="mx-auto mt-4 max-w-md rounded-lg bg-rose-50 p-3 text-xs text-rose-700 border border-rose-200">
+              {error}
+            </div>
           )}
+
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {isOutpatient ? (
+              <Button
+                size="lg"
+                onClick={() => handleGenerate(false, "consultation")}
+                loading={generating}
+                disabled={isBlocked || generating}
+                className="gap-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white shadow-md shadow-indigo-500/20 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4" />
+                Generate 10-Section Consultation Summary
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                onClick={() => handleGenerate(false, "discharge")}
+                loading={generating}
+                disabled={isBlocked || generating}
+                className="gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-md shadow-blue-500/20 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4" />
+                Generate 11-Section Discharge Summary
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -155,6 +193,17 @@ export const SummaryView: React.FC<SummaryViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Non-blocking Notice if some documents had extraction warnings */}
+      {hasDocWarnings && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-800 flex items-start gap-2 shadow-2xs">
+          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-semibold text-amber-900">Partial Document Quality Notice:</span>{" "}
+            Some uploaded documents had low OCR confidence or deterministic lab validation warnings. The summary was synthesized strictly using grounded data points. Check the <strong>Labs Panel</strong> and <strong>Documents</strong> tabs for specific alerts.
+          </div>
+        </div>
+      )}
+
       {/* Top Meta & Action Ribbon */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">

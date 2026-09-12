@@ -1,5 +1,5 @@
 from datetime import datetime, date
-from typing import Optional, Any, Generic, TypeVar
+from typing import Optional, Any, Generic, TypeVar, Union, Dict, List
 from pydantic import BaseModel, ConfigDict, Field
 
 T = TypeVar("T")
@@ -7,7 +7,7 @@ T = TypeVar("T")
 
 class BaseSchema(BaseModel):
     """Base Pydantic schema with ORM mode enabled."""
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, arbitrary_types_allowed=True)
 
 
 class PaginatedResponse(BaseSchema, Generic[T]):
@@ -225,12 +225,119 @@ class DocumentResponse(BaseSchema):
     ocr_confidence: Optional[float] = None
     extraction_status: str
     extraction_error: Optional[str] = None
+    extraction_method: Optional[str] = None
+    extracted_char_count: Optional[int] = 0
+    raw_text: Optional[str] = None
     created_at: datetime
+
+
+class DocumentUploadResponse(BaseSchema):
+    id: int
+    file_name: str
+    file_type: Optional[str] = None
+    file_size_bytes: Optional[int] = 0
+    page_count: Optional[int] = None
+    ocr_confidence: Optional[float] = None
+    is_external: bool = False
+    source_hospital: Optional[str] = None
+    document_date: Optional[date] = None
+    extraction_status: str
+    extraction_method: Optional[str] = None
+    extracted_char_count: int = 0
+    raw_text: Optional[str] = None
+    extracted_data_count: int = 0
+    extraction_warnings_count: int = 0
+    extraction_warnings: list[str] = []
+    message: str
+
+
 
 
 class DocumentDetailResponse(DocumentResponse):
     raw_text: Optional[str] = None
+    structured_tables: Optional[list[Any]] = None
+    extraction_attempts: Optional[list[Any]] = None
     extracted_data_count: int = 0
+
+
+class DocumentDiagnosticResponse(BaseSchema):
+    document_id: int
+    file_name: str
+    file_type: str
+    file_size_bytes: int
+    extraction_method: Optional[str] = None
+    extracted_char_count: int = 0
+    extraction_attempts: Optional[list[Any]] = []
+    raw_text_length: int = 0
+    raw_text_preview: str = ""
+    structured_tables_count: int = 0
+    pii_stripped_length: int = 0
+    pii_strip_ratio: float = 0.0
+    pii_items_stripped: list[str] = []
+    document_type_classified: Optional[str] = None
+    classification_confidence: float = 0.0
+    extraction_prompt_used: Optional[str] = None
+    extracted_data_count: int = 0
+    extracted_data_types: list[str] = []
+    extraction_warnings: list[str] = []
+    llm_input_text_length: int = 0
+    llm_input_preview: str = ""
+    llm_response_length: int = 0
+    llm_model_used: Optional[str] = None
+    processing_time_seconds: float = 0.0
+
+
+class PipelineDocumentStatus(BaseSchema):
+    id: int
+    file_name: str
+    extraction_status: str
+    extraction_method: Optional[str] = None
+    extracted_char_count: int = 0
+    data_points: int = 0
+    warnings_count: int = 0
+
+
+class PipelineStatusResponse(BaseSchema):
+    encounter_id: int
+    documents: list[PipelineDocumentStatus] = []
+    total_extracted_data_points: int = 0
+    summary_generation_possible: bool = True
+    blockers: list[str] = []
+
+
+# ----------------------------------------------------
+# Lab Result Item & Lab Summary Schemas
+# ----------------------------------------------------
+
+class LabResultItem(BaseSchema):
+    test_name: str
+    standardized_name: str
+    category: str = "Other"
+    value: Union[float, str]
+    value_numeric: Optional[float] = None
+    unit: str = ""
+    standardized_unit: str = ""
+    reference_range_text: Optional[str] = None
+    reference_low: Optional[float] = None
+    reference_high: Optional[float] = None
+    is_abnormal: bool = False
+    abnormality_direction: Optional[str] = None  # high | low | normal | critical_high | critical_low
+    flag_as_printed: Optional[str] = None
+    clinical_significance: str = "normal"  # normal | borderline | abnormal | critical
+    confidence: float = 1.0
+    source_document_id: Optional[int] = None
+class LabSummaryResponse(BaseSchema):
+    encounter_id: int
+    categories: Dict[str, List[LabResultItem]] = Field(default_factory=dict)
+    trends: Dict[str, List[Dict[str, Any]]] = Field(default_factory=dict)
+    missing_expected_tests: List[str] = Field(default_factory=list)
+    extraction_warnings_count: int = 0
+    extraction_warnings: List[str] = Field(default_factory=list)
+
+
+LabResultItem.model_rebuild()
+LabSummaryResponse.model_rebuild()
+
 
 
 # ----------------------------------------------------
@@ -247,6 +354,7 @@ class ExtractedDataResponse(BaseSchema):
     verified_at: Optional[datetime] = None
     original_text_snippet: Optional[str] = None
     page_number: Optional[int] = None
+    extraction_warnings: Optional[list[str]] = None
     created_at: datetime
 
 
@@ -403,6 +511,7 @@ class DischargeSummaryResponse(BaseSchema):
 class DischargeSummaryDetailResponse(DischargeSummaryResponse):
     sections: list[SummarySectionResponse] = []
     critical_alerts: list[CriticalAlert] = []
+    missing_expected_tests: list[str] = []
 
 
 class GenerateSummaryRequest(BaseSchema):
@@ -418,6 +527,7 @@ class GenerateSummaryResponse(BaseSchema):
     summary_type: str = "discharge"
     sections: list[SummarySectionResponse]
     critical_alerts: list[CriticalAlert] = []
+    missing_expected_tests: list[str] = []
     flags_count: int
     generation_time_seconds: float
 

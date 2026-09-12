@@ -3,12 +3,12 @@ from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, s
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.document_service import DocumentService
-from app.models.schemas import DocumentResponse, DocumentDetailResponse
+from app.models.schemas import DocumentResponse, DocumentDetailResponse, DocumentUploadResponse, DocumentDiagnosticResponse
 
 router = APIRouter(tags=["Documents"])
 
 
-@router.post("/encounters/{id}/documents/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/encounters/{id}/documents/upload", response_model=DocumentUploadResponse, status_code=status.HTTP_201_CREATED)
 def upload_document(
     id: int,
     file: UploadFile = File(...),
@@ -38,7 +38,7 @@ def upload_document(
     )
 
 
-@router.post("/encounters/{id}/documents/upload-batch", response_model=list[DocumentResponse], status_code=status.HTTP_201_CREATED)
+@router.post("/encounters/{id}/documents/upload-batch", response_model=list[DocumentUploadResponse], status_code=status.HTTP_201_CREATED)
 def upload_batch_documents(
     id: int,
     files: list[UploadFile] = File(...),
@@ -67,9 +67,24 @@ def get_document_text(id: int, db: Session = Depends(get_db)):
     return service.get_document_text(id)
 
 
+@router.get("/documents/{id}/diagnostic", response_model=DocumentDiagnosticResponse)
+def get_document_diagnostic(id: int, db: Session = Depends(get_db)):
+    """Get extraction and pipeline diagnostics for a document."""
+    service = DocumentService(db)
+    return service.get_document_diagnostic(id)
+
+
+@router.post("/documents/{id}/re-extract", response_model=DocumentUploadResponse)
+def re_extract_document(id: int, db: Session = Depends(get_db)):
+    """Re-run extraction pipeline for a document."""
+    service = DocumentService(db)
+    return service.re_extract_document(id)
+
+
 @router.delete("/documents/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(id: int, db: Session = Depends(get_db)):
     """Soft-delete an uploaded document."""
     service = DocumentService(db)
     service.delete_document(id)
     return None
+

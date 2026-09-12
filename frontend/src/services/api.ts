@@ -4,6 +4,9 @@ import {
   PatientRegisterResponse,
   Encounter,
   DocumentItem,
+  DocumentDiagnostic,
+  PipelineStatus,
+  LabSummary,
   ExaminationFindings,
   MedicalHistory,
   Medication,
@@ -28,14 +31,8 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    let errorDetail = "An unexpected error occurred";
-    try {
-      const errJson = await response.json();
-      errorDetail = errJson.detail || errJson.message || errorDetail;
-    } catch {
-      errorDetail = response.statusText;
-    }
-    throw new Error(errorDetail);
+    const errorData = await response.json().catch(() => ({ detail: response.statusText }));
+    throw new Error(errorData.detail || `Request failed with status ${response.status}`);
   }
 
   // Handle 204 No Content
@@ -56,20 +53,19 @@ export const api = {
 
   getPatient: (mrn: string) => request<Patient>(`/patients/${mrn}`),
 
-  registerPatient: (data: PatientRegisterRequest) =>
-    request<PatientRegisterResponse>("/patients/register", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+  getPatientEncounters: (mrn: string, page = 1, pageSize = 20) => {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    return request<PaginatedResponse<Encounter>>(`/patients/${mrn}/encounters?${params.toString()}`);
+  },
 
-  getExternalRecords: (mrn: string) =>
-    request<DocumentItem[]>(`/patients/${mrn}/external-records`),
+  getPatientMedicalHistory: (mrn: string) =>
+    request<MedicalHistory>(`/patients/${mrn}/medical-history`),
 
   getMedicalHistory: (mrn: string) =>
     request<MedicalHistory>(`/patients/${mrn}/medical-history`),
 
-  getPatientEncounters: (mrn: string) =>
-    request<PaginatedResponse<Encounter>>(`/patients/${mrn}/encounters`),
+  getExternalRecords: (mrn: string) =>
+    request<DocumentItem[]>(`/patients/${mrn}/external-records`),
 
   getPatientTimeline: (mrn: string) =>
     request<TimelineEvent[]>(`/patients/${mrn}/timeline`),
@@ -77,17 +73,42 @@ export const api = {
   getPatientCurrentMeds: (mrn: string) =>
     request<Medication[]>(`/patients/${mrn}/medications/current`),
 
+  registerPatient: (data: PatientRegisterRequest) =>
+    request<PatientRegisterResponse>(`/patients/register`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
   // Encounters
   getEncounter: (id: number) => request<Encounter>(`/encounters/${id}`),
 
-  getEncounterDocuments: (id: number) =>
-    request<DocumentItem[]>(`/encounters/${id}/documents`),
+  createEncounter: (data: Partial<Encounter> & { patient_id: number; admission_date: string }) =>
+    request<Encounter>(`/encounters`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
-  getEncounterMedications: (id: number) =>
-    request<Medication[]>(`/encounters/${id}/medications`),
+  updateEncounter: (id: number, data: Partial<Encounter>) =>
+    request<Encounter>(`/encounters/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  getEncounterDocuments: (id: number) => request<DocumentItem[]>(`/encounters/${id}/documents`),
+
+  getEncounterMedications: (id: number, status?: string) => {
+    const params = status ? `?status=${status}` : "";
+    return request<Medication[]>(`/encounters/${id}/medications${params}`);
+  },
 
   getEncounterTimeline: (id: number) =>
     request<TimelineEvent[]>(`/encounters/${id}/timeline`),
+
+  getPipelineStatus: (encounterId: number) =>
+    request<PipelineStatus>(`/encounters/${encounterId}/pipeline-status`),
+
+  getLabSummary: (encounterId: number) =>
+    request<LabSummary>(`/encounters/${encounterId}/lab-summary`),
 
   // Physical Examination Findings
   getExaminationFindings: (encounterId: number) =>
@@ -126,6 +147,19 @@ export const api = {
     }
     return res.json() as Promise<DocumentItem>;
   },
+
+  reExtractDocument: (id: number) =>
+    request<DocumentItem>(`/documents/${id}/re-extract`, {
+      method: "POST",
+    }),
+
+  getDocumentDiagnostic: (id: number) =>
+    request<DocumentDiagnostic>(`/documents/${id}/diagnostic`),
+
+  getDocumentText: (id: number) =>
+    request<{ document_id: number; file_name: string; text: string; raw_text: string; extracted_char_count: number }>(
+      `/documents/${id}/text`
+    ),
 
   deleteDocument: (id: number) =>
     request<void>(`/documents/${id}`, { method: "DELETE" }),

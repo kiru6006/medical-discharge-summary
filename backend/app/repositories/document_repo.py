@@ -28,7 +28,11 @@ class DocumentRepository(BaseRepository[Document]):
         page_count: Optional[int] = None,
         ocr_confidence: Optional[float] = None,
         document_type: Optional[str] = None,
-        error: Optional[str] = None
+        error: Optional[str] = None,
+        structured_tables: Optional[list] = None,
+        extraction_method: Optional[str] = None,
+        extracted_char_count: Optional[int] = None,
+        extraction_attempts: Optional[list] = None,
     ) -> Optional[Document]:
         doc = self.get_by_id(document_id)
         if not doc:
@@ -45,6 +49,14 @@ class DocumentRepository(BaseRepository[Document]):
             doc.document_type = document_type
         if error is not None:
             doc.extraction_error = error
+        if structured_tables is not None:
+            doc.structured_tables = structured_tables
+        if extraction_method is not None:
+            doc.extraction_method = extraction_method
+        if extracted_char_count is not None:
+            doc.extracted_char_count = extracted_char_count
+        if extraction_attempts is not None:
+            doc.extraction_attempts = extraction_attempts
 
         self.db.commit()
         self.db.refresh(doc)

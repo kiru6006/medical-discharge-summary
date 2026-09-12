@@ -80,9 +80,89 @@ export interface DocumentItem {
   is_external: boolean;
   ocr_confidence?: number | null;
   extraction_status: string; // pending | processing | completed | failed | low_quality
+  extraction_method?: string | null;
+  extracted_char_count?: number;
+  extraction_warnings?: string[];
   extraction_error?: string | null;
   created_at: string;
   raw_text?: string | null;
+}
+
+export interface DocumentDiagnostic {
+  document_id: number;
+  file_name: string;
+  file_type: string;
+  file_size_bytes: number;
+  page_count: number;
+  ocr_confidence: number;
+  extraction_status: string;
+  extraction_error?: string | null;
+  extraction_method?: string | null;
+  extracted_char_count: number;
+  raw_text_length: number;
+  raw_text_preview: string;
+  structured_tables_count: number;
+  pii_stripped_length: number;
+  pii_strip_ratio: number;
+  pii_items_stripped: string[];
+  document_type_classified?: string | null;
+  classification_confidence: number;
+  extraction_prompt_used: string;
+  extracted_data_count: number;
+  extracted_data_types: Record<string, number>;
+  extraction_warnings: string[];
+  llm_input_text_length: number;
+  llm_input_preview: string;
+  llm_response_length: number;
+  llm_model_used: string;
+  processing_time_seconds: number;
+}
+
+export interface PipelineDocumentStatus {
+  id: number;
+  file_name: string;
+  extraction_status: string;
+  extraction_method?: string | null;
+  extracted_char_count: number;
+  data_points: number;
+  warnings_count: number;
+}
+
+export interface PipelineStatus {
+  encounter_id: number;
+  documents: PipelineDocumentStatus[];
+  total_extracted_data_points: number;
+  summary_generation_possible: boolean;
+  blockers: string[];
+}
+
+export interface LabResultItem {
+  test_name: string;
+  standardized_name: string;
+  category: string;
+  value?: string | null;
+  value_numeric?: number | null;
+  unit?: string | null;
+  standardized_unit?: string | null;
+  reference_range_text?: string | null;
+  reference_low?: number | null;
+  reference_high?: number | null;
+  is_abnormal: boolean;
+  abnormality_direction: "high" | "low" | "normal" | string;
+  flag_as_printed?: string | null;
+  clinical_significance: "critical" | "abnormal" | "normal" | string;
+  confidence: number;
+  source_document_id?: number | null;
+  source_file_name?: string | null;
+}
+
+export interface LabSummary {
+  encounter_id: number;
+  categories: Record<string, LabResultItem[]>;
+  trends: Record<string, any>;
+  missing_expected_tests: string[];
+  extraction_warnings_count: number;
+  extraction_warnings: string[];
 }
 
 export interface ExaminationFindings {

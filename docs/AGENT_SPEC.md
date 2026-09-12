@@ -1,6 +1,6 @@
 # AI Agent Pipeline Specification
 
-> **Status:** FINALIZED — v2.2 (Priority-Based Summary Cards & Inline Edit Mode)
+> **Status:** FINALIZED — v2.4 (Lab Report Pipeline, Pipeline Integrity & LLM Grounding)
 > **Framework:** LangGraph 0.2+
 > **LLMs Supported:** Claude Sonnet (claude-sonnet-4-6) / Google Gemini 1.5 Flash
 > **Fallback:** Ollama (llama3.1:8b)
@@ -10,8 +10,8 @@
 ## 1. Architecture Principle
 
 > **This is a workflow agent, not an autonomous agent.**
-> Every node has deterministic inputs, structured outputs, and no tool-use loops.
-> The LLM is called with explicit JSON schemas — it extracts and generates, never decides.
+> Every node has deterministic inputs, structured outputs, and strict state assertions.
+> **STRICT ZERO-HALLUCINATION ENFORCEMENT:** Prompts mandate extraction and generation *only* from verified input data. If text is missing or unextractable, the pipeline fails safely with explicit diagnostic errors rather than generating imagined clinical narratives.
 
 ---
 
@@ -25,8 +25,8 @@
                     └────────┬─────────┘
                              │
                     ┌────────▼─────────┐
-                    │  Node 1: PII     │
-                    │  Strip           │
+                    │  Node 1: Safe    │
+                    │  PII Stripper    │
                     └────────┬─────────┘
                              │
                     ┌────────▼─────────┐
@@ -34,24 +34,34 @@
                     │  Document Type   │
                     └────────┬─────────┘
                              │
-                    ┌────────▼─────────┐
-                    │  Node 3: Extract │
-                    │  Clinical Data   │
-                    └────────┬─────────┘
+       ┌─────────────────────┼─────────────────────┐
+       ▼                     ▼                     ▼
+┌──────────────┐      ┌──────────────┐      ┌──────────────┐
+│ lab_report   │      │ other types  │      │ generic      │
+│ Prompt       │      │ (9 Prompts)  │      │ fallback     │
+└──────┬───────┘      └──────┬───────┘      └──────┬───────┘
+       │                     │                     │
+┌──────▼───────┐             │                     │
+│ Node 3.5:    │             │                     │
+│ Deterministic│             │                     │
+│ Lab Valid.   │             │                     │
+└──────┬───────┘             │                     │
+       │                     │                     │
+       └─────────────────────┼─────────────────────┘
                              │
-              ┌──────────────┼──────────────┐
-              │              │              │
-     ┌────────▼───────┐ ┌───▼──────┐ ┌────▼────────┐
-     │  Node 4:       │ │ Node 5:  │ │ Node 6:     │
-     │  Reconcile     │ │ Build    │ │ Score       │
-     │  Medications   │ │ Timeline │ │ Risk        │
-     └────────┬───────┘ └───┬──────┘ └────┬────────┘
-              │              │              │
-              └──────────────┼──────────────┘
+               ┌─────────────┴─────────────┐
+               │                           │
+      ┌────────▼───────┐          ┌────────▼───────┐
+      │  Node 4:       │          │  Node 5:       │
+      │  Reconcile     │          │  Build         │
+      │  Medications   │          │  Timeline      │
+      └────────┬───────┘          └────────┬───────┘
+               │                           │
+               └─────────────┬─────────────┘
                              │
                     ┌────────▼─────────┐
                     │  Node 7: Generate│
-                    │  Summary         │
+                    │  Summary         │ (Zero-hallucination prompt)
                     └────────┬─────────┘
                              │
                     ┌────────▼─────────┐
@@ -60,7 +70,6 @@
                     └────────┬─────────┘
                              │
                     ┌────────▼─────────┐
-                    │  Node 9: Quality │
                     │  Check & Priority│  [UPDATED in v2.2]
                     └────────┬─────────┘
                              │
@@ -147,57 +156,59 @@ Output: Consultation Summary + Critical Alerts + Priority Cards
 
 ---
 
-## 4. Prompt Specifications
+---
 
-### 4.1 Inpatient Summary Generator (`/agents/prompts/generate_summary.py`)
-Generates 11 hospitalization discharge sections.
+## 4. Grounding Rules & Prompt Specifications (NEW in v2.4)
 
-### 4.2 Outpatient Consultation Generator (`/agents/prompts/generate_consultation.py`)
-
-```python
-"""
-System Prompt for Outpatient Consultation Summary Generation:
-You are an expert cardiologist writing an Outpatient Consultation Summary.
-Synthesize the patient's external medical records and current physical examination findings into a professional, structured consultation report.
-
-RULES:
-- Ground every historical finding in the provided external records.
-- Incorporate all vitals and examination findings from the physical exam form.
-- For missing critical data, tag with [VERIFY: <reason>].
-- Return JSON matching the 10 consultation sections.
-"""
+### 4.1 Universal Grounding Rules (Mandatory System Prefix for ALL Prompts)
 ```
+GROUNDING RULES — THESE OVERRIDE EVERYTHING ELSE:
+1. You are an EXTRACTION system, not a GENERATION system.
+2. You MUST extract information ONLY from the document text provided below.
+3. You MUST NOT add, infer, guess, or generate any clinical information that is not explicitly written in the provided text.
+4. If a field is not present in the document, set it to null. Do NOT fill it with typical/common values.
+5. If the document text is empty, mostly empty, or does not contain medical content, return: {"error": "NO_MEDICAL_CONTENT", "raw_text_preview": "<first 200 chars of input>"} and extract NOTHING.
+6. Every extracted value must be traceable to a specific phrase in the input text.
+7. Do NOT use your medical knowledge to fill in missing information. Only extract what is written.
+```
+
+### 4.2 Dedicated Type-Specific Extractor Prompts
+When Node 2 classifies a document, it routes to specialized prompt templates in `/agents/prompts/`:
+
+1. **`extract_lab_report.py`**: Extracts test names, values, units, reference bounds, flags, abnormality direction, and clinical significance. Includes few-shot examples for Thyrocare panels, hospital discharge summaries, and single-panel lipid/CBC profiles.
+2. **`extract_echo_report.py`**: Focuses on LVEF %, regional wall motion abnormalities, valve lesions, chamber dimensions, diastolic function, and pericardium.
+3. **`extract_cath_report.py`**: Focuses on vessel-by-vessel stenosis (LAD, LCX, RCA, LMCA), interventional details (stent sizes, lesion lengths), access sites, and final TIMI flow.
+4. **`extract_discharge_summary.py`**: Handles comprehensive multi-section inpatient records (primary/secondary diagnoses, procedures, hospital course, discharge vitals, follow-up).
+5. **`extract_prescription.py`**: Focuses on medication regimens (drug name, dose, frequency, route, duration, special instructions).
+6. **`extract_progress_note.py`**: Extracts daily inpatient clinical observations, vitals trajectories, and plan modifications.
+7. **`extract_operative_note.py`**: Procedure-specific surgical and interventional details.
+8. **`extract_referral.py`**: Referring doctor identity, reason for consultation, and external history.
+9. **`extract_imaging.py`**: General non-echo imaging (CT Coronary Angio, Chest X-Ray, Cardiac MRI).
+10. **`extract_ecg_text.py`**: Rate, rhythm, axis, PR/QRS/QTc intervals, ST-T segment changes, and diagnostic interpretation.
+11. **`extract_clinical.py`**: Generic fallback when classification confidence is $< 0.5$ or document type is unrecognized.
 
 ---
 
-## 5. NEW in v2.2 — Quality Check & Priority Classification Engine (Node 9)
+## 5. Node 3.5: Deterministic Lab Validation Layer (NEW in v2.3)
 
-In v2.2, **Node 9** evaluates clinical quality, checks post-ACS guidelines, derives critical alert pills, and assigns card priority and edit mode formats:
+Node 3.5 executes deterministically between Node 3 and Node 4:
+- **Sanity Limits:** Checks value bounds (e.g. Hemoglobin $2.0 - 25.0\,\text{g/dL}$, WBC $500 - 500{,}000\,\text{cells/µL}$, Platelets $5{,}000 - 2{,}000{,}000$, Creatinine $0.1 - 30.0\,\text{mg/dL}$, Sodium $100 - 180\,\text{mEq/L}$, Potassium $1.0 - 10.0\,\text{mEq/L}$). Values outside sanity ranges are flagged as `POSSIBLE_EXTRACTION_ERROR`.
+- **Decimal Sanity Heuristic:** Detects missing OCR decimals (e.g. Hemoglobin $= 132\,\text{g/dL} \rightarrow$ suggest $13.2$).
+- **Reference Discrepancy:** Flags conflicts where report text says "Normal" but value is outside reference range, or vice versa.
+- **Completeness & Gaps:** Evaluates extracted labs against `CARDIOLOGY_EXPECTED_PANELS` to populate `missing_expected_tests`.
 
-### 5.1 Card Priority Assignment Rules
+---
 
-After generating sections, Node 9 assigns each card to one of 4 priority lanes:
+## 6. Pipeline State Verification & Hallucination Detection (Node 9)
 
-| Priority Lane | Color & Border | Default Sections Assigned |
-|---|---|---|
-| 🔴 **CRITICAL** | Red-600 (4px left border) | • `primary_diagnosis`<br>• `medications_at_discharge` / `medications_prescribed`<br>• `critical_lab_values` (any lab > 2x URL or dangerously trending)<br>• **Any card with unresolved `[VERIFY]` flags** (auto-promoted, `auto_promoted=true`) |
-| 🟠 **HIGH** | Amber-600 (4px left border) | • `procedures`<br>• `key_imaging` (Echo + Cath combined)<br>• `comorbidities`<br>• `risk_scores` (CHA2DS2-VASc, GRACE, TIMI — if calculated) |
-| 🟡 **MEDIUM** | Yellow-500 (4px left border) | • `hospital_course` (narrative)<br>• `lab_summary` (admit vs discharge comparison table)<br>• `secondary_diagnoses` |
-| 🟢 **STANDARD** | Green-600 (4px left border) | • `follow_up_plan` / `follow_up_advice`<br>• `condition_at_discharge`<br>• `warning_signs`<br>• `patient_education`<br>• `referral_back` |
+### 6.1 State Verification Assertions (`verify_pipeline_state`)
+Every node validates incoming state before execution:
+- Node 2 checks for sanitized text $> 50$ chars.
+- Node 3 checks for valid classification and non-empty text.
+- Node 7 checks that at least one valid extracted item exists. If empty, raises `PipelineBreakError` and blocks summary generation with clear UI guidance.
 
-### 5.2 Section Format UI Mapping
-
-Node 9 assigns `section_format` to designate the specialized editor UI when a doctor clicks a card:
-
-- **`text`**: `primary_diagnosis`, `hospital_course`, `condition_at_discharge`, `follow_up_plan`, `warning_signs`, `patient_education`, `comorbidities`, `secondary_diagnoses`, `referral_back`. *(Uses auto-expanding `TextEditor`)*
-- **`table`**: `medications_at_discharge`, `medications_prescribed`, `lab_summary`, `critical_lab_values`. *(Uses `MedTableEditor` or `LabTableEditor` with dropdowns and add row)*
-- **`structured_form`**: `procedures`, `key_imaging`, `risk_scores`. *(Uses labeled `ImagingFormEditor` or `ProcedureFormEditor`)*
-
-### 5.3 Critical Alerts Extraction
-
-Node 9 computes a list of `CriticalAlert` objects for the sticky Critical Alerts Bar:
-1. **Lab Value Outliers**: Any lab value > 2x upper reference limit (e.g. Troponin I Peak: 3.4 ng/mL).
-2. **Lab Deltas**: Significant clinical change from baseline (e.g. Serum Creatinine rise > 0.3 mg/dL).
-3. **Unresolved `[VERIFY]` Flags**: Total count + brief description of items flagged for doctor review.
-4. **Guideline Gaps**: Checks for the 4-Pillar post-ACS regimen (DAPT, High-Intensity Statin, Beta-blocker, ACEi/ARB).
+### 6.2 Hallucination Detection in Node 9
+Node 9 inspects the generated summary:
+- Compares claims against extracted data. If diagnoses, procedures, medications, or specific lab values appear in the summary without backing extracted data, tags as `HALLUCINATION`.
+- If hallucination count $\ge 2$, summary is rejected and regenerated with strict grounding parameters.
 

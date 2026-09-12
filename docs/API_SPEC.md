@@ -1,7 +1,7 @@
 # API Specification
 
-> **Document Version:** 2.2
-> **Status:** FINALIZED (v2.2 Priority-Based Summary Cards & Inline Edit Mode)
+> **Document Version:** 2.4
+> **Status:** FINALIZED (v2.3 Lab Report Pipeline + v2.4 Pipeline Integrity & LLM Grounding)
 > **Base URL:** `http://localhost:8000/api/v1`
 > **Format:** JSON
 > **Auth:** PIN-based (local), JWT (cloud)
@@ -23,7 +23,7 @@
 
 ```
 GET /health
-  Response: { "status": "ok", "version": "2.2.0", "db": "connected", "llm": "available" | "unavailable" }
+  Response: { "status": "ok", "version": "2.4.0", "db": "connected", "llm": "available" | "unavailable" }
 
 GET /system/config
   Response: { "environment": "local", "llm_provider": "anthropic" | "gemini", "storage": "local" }
@@ -63,20 +63,18 @@ POST /patients/register [NEW in v2.1]
     referring_hospital?: str,
     insurance_provider?: str,
     insurance_policy_number?: str,
-    chief_complaint: str,
-    encounter_type: "outpatient_consultation" | "inpatient",
-    admitting_doctor?: str
+    chief_complaint?: str
   }
   Response: PatientRegisterResponse {
     patient: PatientResponse,
-    encounter: EncounterResponse
+    encounter: EncounterResponse,
+    message: "Patient registered successfully"
   }
   Behavior:
-    1. Auto-generates unique MRN: MRN-YYYY-NNNN (e.g., MRN-2026-0042)
+    1. Generates MRN in sequence format: MRN-YYYY-NNNN
     2. Creates Patient record
-    3. Creates initial Encounter record with chief_complaint as primary notes
-    4. Automatically logs CREATE audit trail
-  Audit: REGISTER patient
+    3. Automatically creates first Encounter (encounter_type="outpatient_consultation", status="active", notes=chief_complaint)
+  Audit: REGISTER patient + CREATE initial encounter
 
 PATCH /patients/:mrn
   Body: PatientUpdate (partial)
@@ -148,31 +146,104 @@ GET /encounters/:id/medications
 
 GET /encounters/:id/timeline
   Response: list[TimelineEventResponse]
+
+GET /encounters/:id/lab-summary [NEW in v2.3]
+  Response: {
+    encounter_id: int,
+    categories: dict[str, list[LabResultItem]],
+    trends: dict[str, list[dict]],  # longitudinal lab values across time
+    missing_expected_tests: list[str],
+    extraction_warnings_count: int,
+    extraction_warnings: list[str]
+  }
+
+GET /encounters/:id/pipeline-status [NEW in v2.4]
+  Response: {
+    encounter_id: int,
+    documents: list[{
+      id: int,
+      file_name: str,
+      extraction_status: str,
+      extraction_method: str,
+      extracted_char_count: int,
+      data_points: int,
+      warnings_count: int
+    }],
+    total_extracted_data_points: int,
+    summary_generation_possible: bool,
+    blockers: list[str]
+  }
 ```
 
 ---
 
-## 5. Documents & External Records (UC-01, UC-11)
+## 5. Documents & Extraction Pipeline (UC-01, UC-11, UC-13, UC-14)
 
 ```
-POST /encounters/:id/documents/upload [UPDATED in v2.1]
+POST /encounters/:id/documents/upload [UPDATED in v2.4]
   Content-Type: multipart/form-data
   Body:
     file: File (PDF/JPEG/PNG, max 20MB)
     document_type?: str (optional classification hint)
-    source_hospital?: str (NEW in v2.1 — e.g., "Apollo Chennai", "Fortis Escorts")
-    document_date?: date (NEW in v2.1 — original issuance date)
-    is_external?: bool (NEW in v2.1 — true for historical records from other hospitals)
-  Response: DocumentResponse { id, file_name, is_external, source_hospital, document_date, extraction_status: "processing" }
+    source_hospital?: str
+    document_date?: date
+    is_external?: bool
+  Response: DocumentUploadResponse {
+    id: int,
+    file_name: str,
+    is_external: bool,
+    source_hospital?: str,
+    document_date?: date,
+    extraction_status: "completed" | "low_quality" | "failed",
+    extraction_method: str,
+    extracted_char_count: int,
+    extracted_data_count: int,
+    extraction_warnings_count: int,
+    extraction_warnings: list[str],
+    message: str
+  }
   Behavior:
     1. Save file to data/documents/{mrn}/{encounter_id}/{filename}
-    2. Extract raw text via PyMuPDF or Tesseract OCR
-    3. Run clinical entity extraction
-    4. Link extracted entities (diagnoses, baseline medications, past procedures)
-  Audit: UPLOAD document (tagged as external or internal)
+    2. Extract raw text via dual parser (pdfplumber for tables, PyMuPDF for text) or preprocessed Tesseract OCR
+    3. Document Verification Gate: Verify text length > 50 chars and >= 3 medical keywords
+    4. Strip PII safely (retaining clinical numbers, dates, ages, medications)
+    5. Classify document and route to type-specific extractor prompt
+    6. Run Node 3.5 Deterministic Validation & store extracted data with warnings
+  Audit: UPLOAD document
 
 GET /documents/:id
-  Response: DocumentDetailResponse (includes is_external, source_hospital, document_date, raw_text, ocr_confidence)
+  Response: DocumentDetailResponse (includes is_external, source_hospital, document_date, raw_text, structured_tables, extraction_method, extraction_attempts)
+
+POST /documents/:id/re-extract [NEW in v2.4]
+  Response: DocumentUploadResponse
+  Behavior: Re-runs the full extraction pipeline on an existing document
+
+GET /documents/:id/diagnostic [NEW in v2.4]
+  Response: {
+    document_id: int,
+    file_name: str,
+    file_type: str,
+    file_size_bytes: int,
+    extraction_method: str,
+    extraction_attempts: list[dict],
+    raw_text_length: int,
+    raw_text_preview: str,
+    structured_tables_count: int,
+    pii_stripped_length: int,
+    pii_strip_ratio: float,
+    pii_items_stripped: list[str],
+    document_type_classified: str,
+    classification_confidence: float,
+    extraction_prompt_used: str,
+    extracted_data_count: int,
+    extracted_data_types: list[str],
+    extraction_warnings: list[str],
+    llm_input_text_length: int,
+    llm_input_preview: str,
+    llm_response_length: int,
+    llm_model_used: str,
+    processing_time_seconds: float
+  }
 
 DELETE /documents/:id
   Response: 204
