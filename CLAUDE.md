@@ -14,6 +14,7 @@ All specs in `/docs/`:
 - `DATA_MODELS.md` — SQLAlchemy models, Pydantic schemas, Indian medical data, `lab_reference.py`, `data_category_mapping.py`, `SystemConfig`, `ExtractedData` acceptance fields, `Document` hospital fields
 - `API_SPEC.md` — All REST endpoints with contracts, diagnostics, `/accept-extraction`, `/category-completeness`, `/set-hospital`, `/system/config`, `/patients/:mrn/hospitals`
 - `AGENT_SPEC.md` — LangGraph workflow, strict grounding rules, 10 specialized prompts, hospital name detection, Node 7 category-grouped prompt feeds, Node 3.5 validation, Node 9 hallucination checks
+- `AI_FRAMEWORK_LAYERS.md` — Full breakdown of AI frameworks (LangGraph, LangChain, Claude, Gemini, Ollama), multi-layer orchestration, and 0-token deterministic engines
 - `UI_SPEC.md` — React components, Priority Summary Cards, Extraction Review modal, Category Completeness dashboard, hospital source badges & popover, Settings home hospital config
 - `PROJECT_PLAN.md` — Day-by-day execution with quality gates, category mapping & hospital detection milestones
 

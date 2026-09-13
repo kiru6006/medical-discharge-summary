@@ -29,8 +29,11 @@ data/exports/*
 .env.local
 .env.*.local
 
+# IDE & Editor Configs
+.vscode/
+.idea/
+
 # OS & Archives
 .DS_Store
 Thumbs.db
 *.zip
-
