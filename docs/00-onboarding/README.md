@@ -29,6 +29,7 @@ docs/
 │   └── 04-api-specification.md        # Complete REST OpenAPI Contracts & Request/Response Payloads
 │
 ├── 03-ai-and-clinical-pipeline/       # AI, LLM & Clinical Processing Engine
+│   ├── AI_AGENTS_WORKFLOWS_AND_ALGORITHMS.md # Comprehensive Guide to Agents, Workflows & ML Algorithms
 │   ├── 01-ai-agent-orchestration.md   # LangGraph StateGraph, Node State Transitions & Fallbacks
 │   ├── 02-ocr-and-document-ingestion.md # pdfplumber, PyMuPDF, Tesseract & Indian Lab Table Parser
 │   ├── 03-clinical-extraction-and-prompts.md # 10 Specialized Prompts & Hospital Source Detector
