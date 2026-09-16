@@ -330,3 +330,14 @@ class AuditLog(Base):
 # Multi-column indexes
 Index("idx_timeline_encounter_datetime", TimelineEvent.encounter_id, TimelineEvent.event_datetime)
 Index("idx_audit_entity", AuditLog.entity_type, AuditLog.entity_id)
+
+# Verification & Research models (NEW in Phase 1)
+from app.verification.models import (
+    SummaryClaim,
+    ClaimEvidence,
+    VerificationResult,
+    Experiment,
+    ExperimentResult,
+    GoldStandardAnnotation,
+)
+
