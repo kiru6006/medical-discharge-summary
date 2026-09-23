@@ -33,9 +33,11 @@ class EncounterRepository(BaseRepository[Encounter]):
             return None
 
         summary_status = None
+        summary_id = None
         if enc.discharge_summaries:
             latest_summary = sorted(enc.discharge_summaries, key=lambda s: s.version, reverse=True)[0]
             summary_status = latest_summary.status
+            summary_id = latest_summary.id
 
         patient_dto = None
         if enc.patient:
@@ -73,4 +75,5 @@ class EncounterRepository(BaseRepository[Encounter]):
             document_count=len([d for d in enc.documents if not d.is_deleted]) if enc.documents else 0,
             medication_count=len([m for m in enc.medications if not m.is_deleted]) if enc.medications else 0,
             summary_status=summary_status,
+            discharge_summary_id=summary_id,
         )

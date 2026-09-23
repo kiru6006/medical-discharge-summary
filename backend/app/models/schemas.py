@@ -197,6 +197,7 @@ class EncounterDetailResponse(EncounterResponse):
     patient: Optional[PatientResponse] = None
     document_count: int = 0
     summary_status: Optional[str] = None
+    discharge_summary_id: Optional[int] = None
     medication_count: int = 0
     examination_findings: Optional[ExaminationFindingsResponse] = None
 

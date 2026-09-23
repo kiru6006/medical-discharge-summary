@@ -57,6 +57,28 @@ An enterprise-grade, multi-agent clinical workflow platform that transforms mult
 
 ---
 
+## 📸 Visual Use Case Gallery
+
+For a comprehensive guide covering each clinical flow, see the [Visual Use Case Documentation (docs/SCREENSHOTS.md)](docs/SCREENSHOTS.md).
+
+| 🫀 Clinical Dashboard (UC-00) | 📑 11-Section Discharge Summary (UC-02) |
+|---|---|
+| ![Clinical Dashboard](docs/screenshots/uc00_cardiology_dashboard.png) | ![Discharge Summary](docs/screenshots/uc02_ai_discharge_summary.png) |
+
+| 💊 Medication Reconciliation (UC-06) | ⏳ Longitudinal Milestone Timeline (UC-03) |
+|---|---|
+| ![Medication Reconciliation](docs/screenshots/uc06_medication_reconciliation.png) | ![Timeline](docs/screenshots/uc03_clinical_timeline.png) |
+
+| 🔄 Cross-Hospitalization Comparison (UC-04) | ✍️ Doctor Review & Approval Gate (UC-08) |
+|---|---|
+| ![Visit Compare](docs/screenshots/uc04_longitudinal_visit_compare.png) | ![Doctor Review](docs/screenshots/uc08_doctor_approval_gate.png) |
+
+| 🧪 Cardiology Lab Panel (UC-13) | 🛡️ Immutable Audit Trail (UC-09) |
+|---|---|
+| ![Lab Panel](docs/screenshots/uc13_cardiology_lab_panel.png) | ![Audit Trail](docs/screenshots/uc09_clinical_audit_trail.png) |
+
+---
+
 ## 🏗️ Architecture & Technology Stack
 
 ```
