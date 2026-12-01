@@ -40,6 +40,23 @@ class Patient(BaseModel):
     insurance_provider: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     insurance_policy_number: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
+    # NEW in v3.2: HIS Organization, Provenance, Registration & Baseline Background
+    organization_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    primary_physician_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("healthcare_professionals.id"), nullable=True, index=True)
+    primary_department_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("departments.id"), nullable=True)
+    preferred_language: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    emergency_contact_relationship: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    registration_source: Mapped[Optional[str]] = mapped_column(String(60), default="OPD_DESK", nullable=True)
+    registration_status: Mapped[str] = mapped_column(String(40), default="ACTIVE")
+    known_allergies: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    past_medical_history_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    past_surgical_history_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    risk_factors_summary: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    # SYNTHETIC | PUBLIC_DATASET | RESTRICTED_RESEARCH_DATASET | AUTHORIZED_CLINICAL_RECORD | MANUAL_ENTRY
+    data_source: Mapped[str] = mapped_column(String(50), default="SYNTHETIC", index=True)
+    external_source_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    external_dataset_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+
     # Relationships
     encounters: Mapped[list["Encounter"]] = relationship(
         "Encounter", back_populates="patient", cascade="all, delete-orphan"
@@ -64,6 +81,18 @@ class Encounter(BaseModel):
     admitting_doctor: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     department: Mapped[str] = mapped_column(String(100), default="Cardiology")
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # NEW in v3.2: HIS Encounter linkage (OPD->IPD referral, Physician, Org, Controlled Status)
+    organization_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    department_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("departments.id"), nullable=True)
+    primary_physician_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("healthcare_professionals.id"), nullable=True, index=True)
+    referring_encounter_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("encounters.id"), nullable=True, index=True)
+    reason_for_visit: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    chief_complaint: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    clinical_status_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    data_source: Mapped[str] = mapped_column(String(50), default="SYNTHETIC", index=True)
 
     # Relationships
     patient: Mapped["Patient"] = relationship("Patient", back_populates="encounters")
@@ -119,6 +148,21 @@ class Document(BaseModel):
     extraction_method: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     extracted_char_count: Mapped[Optional[int]] = mapped_column(Integer, default=0, nullable=True)
     extraction_attempts: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+
+    # NEW in v3.1: Clinical Document Intelligence metadata, provenance & lifecycle
+    checksum_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    clinical_department: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    author_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    professional_role: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    clinical_event_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    uploading_user: Mapped[Optional[str]] = mapped_column(String(200), default="Dr. K. S. Sharma", nullable=True)
+    processing_status: Mapped[str] = mapped_column(String(40), default="UPLOADED", index=True)
+    review_status: Mapped[str] = mapped_column(String(40), default="NOT_REVIEWED", index=True)
+    quarantine_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    has_handwriting: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_tables: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_charts: Mapped[bool] = mapped_column(Boolean, default=False)
+    security_flags: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
 
     # Relationships
     encounter: Mapped["Encounter"] = relationship("Encounter", back_populates="documents")
@@ -339,5 +383,28 @@ from app.verification.models import (
     Experiment,
     ExperimentResult,
     GoldStandardAnnotation,
+)
+
+# Clinical Document Intelligence models (NEW in v3.1)
+from app.clinical_intelligence.models import (
+    DocumentPage,
+    EvidenceSpan,
+    ClinicalFact,
+    PhysicianReview,
+    ProcessingJob,
+    ClinicalReportSummary,
+)
+
+# HIS Clinical Workspace & Dataset Provenance models (NEW in v3.2)
+from app.clinical_workspace.models import (
+    Organization,
+    Department,
+    HealthcareProfessional,
+    PhysicianSession,
+    CareTeamAssignment,
+    InpatientAdmission,
+    OutpatientConsultation,
+    ClinicalNoteEntry,
+    DatasetImportRecord,
 )
 

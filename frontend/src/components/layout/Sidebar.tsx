@@ -1,11 +1,15 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
+  LayoutDashboard,
   Users,
+  UserPlus,
+  ClipboardCheck,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
-  HeartPulse
+  HeartPulse,
+  FlaskConical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -18,8 +22,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
   const location = useLocation();
 
   const navItems = [
-    { label: "Patients", path: "/", icon: Users },
-    { label: "Audit Log", path: "/audit", icon: ShieldCheck },
+    { label: "Physician Dashboard", path: "/dashboard", icon: LayoutDashboard },
+    { label: "Patient Directory", path: "/patients", icon: Users },
+    { label: "Register / Admit", path: "/patients/register", icon: UserPlus },
+    { label: "Pending Reviews", path: "/reviews", icon: ClipboardCheck },
+    { label: "Research Verification", path: "/research", icon: FlaskConical },
+    { label: "Audit Trail", path: "/audit", icon: ShieldCheck },
   ];
 
   return (
@@ -32,17 +40,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
       {/* Brand Header */}
       <div className="flex h-16 items-center justify-between border-b px-4">
         {!collapsed ? (
-          <Link to="/" className="flex items-center gap-2 font-semibold text-slate-900 tracking-tight">
+          <Link to="/dashboard" className="flex items-center gap-2 font-semibold text-slate-900 tracking-tight">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
               <HeartPulse className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
-              <span className="text-sm font-bold text-slate-900 leading-tight">CardioAgent</span>
-              <span className="text-[11px] text-slate-500 leading-tight">Discharge AI</span>
+              <span className="text-sm font-bold text-slate-900 leading-tight">CardioAgent HIS</span>
+              <span className="text-[11px] text-slate-500 leading-tight">Patient 360° & AI</span>
             </div>
           </Link>
         ) : (
-          <Link to="/" className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
+          <Link to="/dashboard" className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
             <HeartPulse className="h-5 w-5" />
           </Link>
         )}
@@ -52,7 +60,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
       <nav className="flex-1 space-y-1 p-3">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = location.pathname === item.path;
+          const isActive =
+            location.pathname === item.path ||
+            (item.path === "/dashboard" && location.pathname === "/");
 
           return (
             <Link
@@ -79,7 +89,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
           onClick={onToggle}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors"
         >
-          {collapsed ? <ChevronRight className="h-4 w-4" /> : (
+          {collapsed ? (
+            <ChevronRight className="h-4 w-4" />
+          ) : (
             <>
               <ChevronLeft className="h-4 w-4" />
               <span>Collapse Sidebar</span>
