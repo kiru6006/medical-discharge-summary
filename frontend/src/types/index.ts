@@ -64,6 +64,7 @@ export interface Encounter {
   document_count?: number;
   medication_count?: number;
   summary_status?: string | null;
+  discharge_summary_id?: number | null;
 }
 
 export interface DocumentItem {
