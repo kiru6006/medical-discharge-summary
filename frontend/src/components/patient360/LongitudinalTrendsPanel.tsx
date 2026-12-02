@@ -141,7 +141,7 @@ export const LongitudinalTrendsPanel: React.FC<LongitudinalTrendsPanelProps> = (
                         <YAxis tick={{ fontSize: 10, fill: "#64748b" }} width={40} />
                         <Tooltip
                           labelFormatter={(v) => `Date: ${String(v).slice(0, 10)}`}
-                          formatter={(val: any, name: string) => [
+                          formatter={(val: number | string, name: string) => [
                             `${val} ${series.unit}`,
                             name === "diastolic" ? "Diastolic" : series.metric,
                           ]}

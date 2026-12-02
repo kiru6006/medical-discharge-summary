@@ -41,8 +41,8 @@ export const ConvertOpdToIpdModal: React.FC<ConvertOpdModalProps> = ({
         initial_assessment: assessment.trim() || undefined,
       });
       onConverted(res.new_ipd_encounter.id);
-    } catch (error: any) {
-      setErr(error.message || "Failed to convert OPD to IPD");
+    } catch (error: unknown) {
+      setErr(error instanceof Error ? error.message : "Failed to convert OPD to IPD");
     } finally {
       setSaving(false);
     }
@@ -186,8 +186,8 @@ export const CompleteOrDischargeModal: React.FC<CompleteOrDischargeModalProps> =
         });
       }
       onUpdated();
-    } catch (error: any) {
-      setErr(error.message || "Transition failed");
+    } catch (error: unknown) {
+      setErr(error instanceof Error ? error.message : "Transition failed");
     } finally {
       setSaving(false);
     }
@@ -312,8 +312,8 @@ export const ClinicalNoteModal: React.FC<NoteModalProps> = ({
         });
       }
       onSaved();
-    } catch (error: any) {
-      setErr(error.message || "Failed to save note");
+    } catch (error: unknown) {
+      setErr(error instanceof Error ? error.message : "Failed to save note");
     } finally {
       setSaving(false);
     }
@@ -452,8 +452,8 @@ export const CareTeamModal: React.FC<CareTeamModalProps> = ({
         access_scope: "FULL_CLINICAL",
       });
       onUpdated();
-    } catch (error: any) {
-      setErr(error.message || "Assignment failed");
+    } catch (error: unknown) {
+      setErr(error instanceof Error ? error.message : "Assignment failed");
     } finally {
       setSaving(false);
     }

@@ -62,7 +62,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle }) => {
           const Icon = item.icon;
           const isActive =
             location.pathname === item.path ||
-            (item.path === "/dashboard" && location.pathname === "/");
+            (item.path === "/dashboard" && location.pathname === "/") ||
+            (item.path === "/patients" &&
+              location.pathname.startsWith("/patients/") &&
+              location.pathname !== "/patients/register");
 
           return (
             <Link

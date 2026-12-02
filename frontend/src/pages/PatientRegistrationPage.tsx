@@ -141,8 +141,9 @@ export const PatientRegistrationPage: React.FC = () => {
       setExistingPatient(p);
       setDuplicates([]);
       setCreateInitialEncounter(true);
-    } catch (err: any) {
-      setError(`Could not load existing patient (${targetMrn}): ${err.message || "Not found or unauthorized"}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Not found or unauthorized";
+      setError(`Could not load existing patient (${targetMrn}): ${msg}`);
     }
   };
 
@@ -271,13 +272,13 @@ export const PatientRegistrationPage: React.FC = () => {
     try {
       setSubmitting(true);
       const res = await api.registerWorkspacePatient(payload);
-      const createdEncId = (res.encounter as any)?.id;
+      const createdEncId = (res.encounter as { id?: number } | null)?.id;
       const targetUrl = createdEncId
         ? `/patients/${res.patient.mrn}/overview?encounterId=${createdEncId}`
         : `/patients/${res.patient.mrn}/overview`;
       navigate(targetUrl);
-    } catch (err: any) {
-      setError(err.message || "Registration failed. Please verify required inputs.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Registration failed. Please verify required inputs.");
     } finally {
       setSubmitting(false);
     }

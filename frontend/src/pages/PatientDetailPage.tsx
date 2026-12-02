@@ -1,19 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AlertCircle, Lock } from "lucide-react";
 import { api } from "@/services/api";
-import {
-  AuditLog as AuditLogType,
-  ClinicalNoteItem,
-  DemoClinicianAccount,
-  DischargeSummary,
-  DocumentItem,
-  Medication,
-  Patient360CategoryItem,
-  Patient360Overview,
-  PatientSearchHit,
-  TimelineEvent,
-} from "@/types";
+import { ClinicalNoteItem, DischargeSummary, Patient360CategoryItem, PatientSearchHit } from "@/types";
+import { usePatient360 } from "@/hooks/usePatient360";
 import { CriticalAlertsBar } from "@/components/summary/CriticalAlertsBar";
 import { SummaryView } from "@/components/summary/SummaryView";
 import { UploadZone } from "@/components/documents/UploadZone";
@@ -25,7 +15,6 @@ import { ExtractedInformationWorkspace } from "@/components/clinical-intelligenc
 import { DailyAssessmentView } from "@/components/clinical-intelligence/DailyAssessmentView";
 import { PhysicianReviewQueue } from "@/components/clinical-intelligence/PhysicianReviewQueue";
 import { FactualityVerificationView } from "@/components/clinical-intelligence/FactualityVerificationView";
-import { LongitudinalTrendsPanel } from "@/components/patient360/LongitudinalTrendsPanel";
 import { PatientHeader360 } from "@/components/patient360/PatientHeader360";
 import { CategorySidebar360 } from "@/components/patient360/CategorySidebar360";
 import { OverviewPanel360 } from "@/components/patient360/OverviewPanel360";
@@ -37,6 +26,12 @@ import {
   ConvertOpdToIpdModal,
 } from "@/components/patient360/Patient360Modals";
 import { Button } from "@/components/ui/button";
+
+const LongitudinalTrendsPanel = lazy(() =>
+  import("@/components/patient360/LongitudinalTrendsPanel").then((m) => ({
+    default: m.LongitudinalTrendsPanel,
+  }))
+);
 
 const LEGACY_TAB_TO_CATEGORY: Record<string, string> = {
   overview: "overview",
@@ -86,8 +81,6 @@ export const PatientDetailPage: React.FC = () => {
     return "overview";
   };
 
-  const [overview, setOverview] = useState<Patient360Overview | null>(null);
-  const [categories, setCategories] = useState<Patient360CategoryItem[]>([]);
   const [selectedEncounterId, setSelectedEncounterId] = useState<number | null>(
     routeEncounterId
       ? Number(routeEncounterId)
@@ -97,17 +90,7 @@ export const PatientDetailPage: React.FC = () => {
   );
   const [activeCategory, setActiveCategory] = useState<string>(resolveInitialCategory);
   const [categoryViewMode, setCategoryViewMode] = useState<"summary" | "detailed">("summary");
-
-  const [currentSummary, setCurrentSummary] = useState<DischargeSummary | null>(null);
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [medications, setMedications] = useState<Medication[]>([]);
-  const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
-  const [notes, setNotes] = useState<ClinicalNoteItem[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogType[]>([]);
-  const [noteTemplates, setNoteTemplates] = useState<
-    Array<{ code: string; label: string; default_category: string }>
-  >([]);
-  const [demoAccounts, setDemoAccounts] = useState<DemoClinicianAccount[]>([]);
+  const [loadedSummaryOverride, setLoadedSummaryOverride] = useState<DischargeSummary | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<PatientSearchHit[] | null>(null);
@@ -120,81 +103,38 @@ export const PatientDetailPage: React.FC = () => {
   const [showCareTeamModal, setShowCareTeamModal] = useState(false);
   const [generatingCatSummary, setGeneratingCatSummary] = useState(false);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    overview,
+    categories,
+    noteTemplates,
+    demoAccounts,
+    resolvedEncounterId,
+    documents,
+    medications,
+    timeline,
+    notes,
+    auditLogs,
+    summary,
+    loading,
+    error,
+    refreshWorkspace,
+  } = usePatient360(mrn, selectedEncounterId);
+
+  const currentSummary = loadedSummaryOverride ?? summary;
 
   useEffect(() => {
     setActiveCategory(resolveInitialCategory());
   }, [routeCategory, location.pathname]);
 
-  const loadEncounterSupportingData = async (encId: number, summaryId?: number | null) => {
-    try {
-      const [docs, meds, tl, encNotes, logs] = await Promise.all([
-        api.getEncounterDocuments(encId).catch(() => []),
-        api.getEncounterMedications(encId).catch(() => []),
-        api.getEncounterTimeline(encId).catch(() => []),
-        api.getEncounterNotes(encId).catch(() => []),
-        api.getAuditLogs(1, 25).catch(() => ({ items: [] as AuditLogType[] })),
-      ]);
-      setDocuments(docs);
-      setMedications(meds);
-      setTimeline(tl);
-      setNotes(encNotes);
-      setAuditLogs(logs.items || []);
-
-      if (summaryId) {
-        const sumData = await api.getSummary(summaryId).catch(() => null);
-        setCurrentSummary(sumData);
-      } else {
-        const enc = await api.getEncounter(encId).catch(() => null);
-        const encSumId = enc?.discharge_summary_id;
-        setCurrentSummary(encSumId ? await api.getSummary(encSumId).catch(() => null) : null);
-      }
-    } catch (err) {
-      console.error("Supporting encounter load error:", err);
+  useEffect(() => {
+    if (routeEncounterId) {
+      setSelectedEncounterId(Number(routeEncounterId));
     }
-  };
-
-  const loadWorkspace = async (targetEncId?: number | null) => {
-    if (!mrn) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const effectiveEncId = targetEncId ?? selectedEncounterId ?? undefined;
-      const [ov, cats, tmplRes, accts] = await Promise.all([
-        api.getPatient360Overview(mrn, effectiveEncId),
-        api.getPatient360Categories(mrn, effectiveEncId),
-        api.getNoteTemplates().catch(() => ({ templates: [], categories_360: [] })),
-        api.getDemoAccounts().catch(() => []),
-      ]);
-      setOverview(ov);
-      setCategories(cats);
-      if (tmplRes.templates?.length) setNoteTemplates(tmplRes.templates);
-      setDemoAccounts(accts);
-
-      const resolvedEncId = ov.current_encounter?.id || ov.encounters[0]?.id || null;
-      setSelectedEncounterId(resolvedEncId);
-      if (resolvedEncId) {
-        await loadEncounterSupportingData(resolvedEncId, ov.current_encounter?.discharge_summary_id);
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load Patient 360° workspace");
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [routeEncounterId]);
 
   useEffect(() => {
-    loadWorkspace(routeEncounterId ? Number(routeEncounterId) : selectedEncounterId);
-    const onAuthChanged = () => loadWorkspace(selectedEncounterId);
-    window.addEventListener("cardio-auth-changed", onAuthChanged);
-    return () => window.removeEventListener("cardio-auth-changed", onAuthChanged);
-  }, [mrn, routeEncounterId]);
-
-  const handleSelectEncounter = async (encId: number) => {
-    setSelectedEncounterId(encId);
-    await loadWorkspace(encId);
-  };
+    setLoadedSummaryOverride(null);
+  }, [resolvedEncounterId, mrn]);
 
   const handleInPatientSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,15 +173,15 @@ export const PatientDetailPage: React.FC = () => {
   }, [notes, selectedCategoryObj]);
 
   const handleGenerateCategorySummary = async () => {
-    if (!selectedEncounterId || !selectedCategoryObj?.master_codes[0]) return;
+    if (!resolvedEncounterId || !selectedCategoryObj?.master_codes[0]) return;
     setGeneratingCatSummary(true);
     try {
       await api.generateClinicalSummary(
-        selectedEncounterId,
+        resolvedEncounterId,
         "category",
         selectedCategoryObj.master_codes[0]
       );
-      await loadWorkspace(selectedEncounterId);
+      await refreshWorkspace();
     } catch (err) {
       console.error("Category summary error:", err);
     } finally {
@@ -289,11 +229,11 @@ export const PatientDetailPage: React.FC = () => {
         encounters={encounters}
         careTeam={careTeam}
         categories={categories}
-        selectedEncounterId={selectedEncounterId}
+        selectedEncounterId={resolvedEncounterId}
         searchQuery={searchQuery}
         searchHits={searchHits}
         searching={searching}
-        onSelectEncounter={handleSelectEncounter}
+        onSelectEncounter={setSelectedEncounterId}
         onNewEncounter={() => navigate(`/patients/${patient.mrn}/encounters/new`)}
         onOpenConvertModal={() => setShowConvertModal(true)}
         onOpenDischargeModal={() => setShowDischargeModal(true)}
@@ -314,8 +254,8 @@ export const PatientDetailPage: React.FC = () => {
           setSearchHits(null);
         }}
         onSelectSearchHit={(hit) => {
-          if (hit.encounter_id && hit.encounter_id !== selectedEncounterId) {
-            handleSelectEncounter(hit.encounter_id);
+          if (hit.encounter_id && hit.encounter_id !== resolvedEncounterId) {
+            setSelectedEncounterId(hit.encounter_id);
           }
           const matchingCat = categories.find(
             (c) => c.id === hit.category || c.master_codes.includes(hit.category)
@@ -345,7 +285,7 @@ export const PatientDetailPage: React.FC = () => {
               overview={overview}
               categories={categories}
               notes={notes}
-              selectedEncounterId={selectedEncounterId}
+              selectedEncounterId={resolvedEncounterId}
               onSelectCategory={setActiveCategory}
               onAuthorNote={() => {
                 setAmendNoteTarget(null);
@@ -358,53 +298,61 @@ export const PatientDetailPage: React.FC = () => {
             />
           )}
 
-          {activeCategory === "clinical_documents" && selectedEncounterId && (
+          {activeCategory === "clinical_documents" && resolvedEncounterId && (
             <div className="space-y-6">
               <ClinicalDocumentUpload
-                encounterId={selectedEncounterId}
-                onUpdated={() => loadWorkspace(selectedEncounterId)}
+                encounterId={resolvedEncounterId}
+                onUpdated={() => void refreshWorkspace()}
               />
               <UploadZone
-                encounterId={selectedEncounterId}
-                onUploaded={() => loadWorkspace(selectedEncounterId)}
+                encounterId={resolvedEncounterId}
+                onUploaded={() => void refreshWorkspace()}
               />
               <DocumentList
                 documents={documents}
-                onDeleted={() => loadWorkspace(selectedEncounterId)}
-                onUpdated={() => loadWorkspace(selectedEncounterId)}
+                onDeleted={() => void refreshWorkspace()}
+                onUpdated={() => void refreshWorkspace()}
               />
-              <ExtractedInformationWorkspace encounterId={selectedEncounterId} />
+              <ExtractedInformationWorkspace encounterId={resolvedEncounterId} />
             </div>
           )}
 
           {activeCategory === "longitudinal_timeline" && (
             <div className="space-y-6">
-              <LongitudinalTrendsPanel
-                mrn={patient.mrn}
-                selectedEncounterId={selectedEncounterId}
-              />
+              <Suspense
+                fallback={
+                  <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+                    Loading longitudinal trend charts...
+                  </div>
+                }
+              >
+                <LongitudinalTrendsPanel
+                  mrn={patient.mrn}
+                  selectedEncounterId={resolvedEncounterId}
+                />
+              </Suspense>
               {timeline.length > 0 && <TimelineView events={timeline} />}
             </div>
           )}
 
-          {activeCategory === "daily_clinical_assessment" && selectedEncounterId && (
-            <DailyAssessmentView encounterId={selectedEncounterId} />
+          {activeCategory === "daily_clinical_assessment" && resolvedEncounterId && (
+            <DailyAssessmentView encounterId={resolvedEncounterId} />
           )}
 
-          {activeCategory === "ai_verification" && selectedEncounterId && (
+          {activeCategory === "ai_verification" && resolvedEncounterId && (
             <div className="space-y-6">
               <FactualityVerificationView summaryId={currentSummary?.id ?? null} />
               <SummaryView
-                encounterId={selectedEncounterId}
+                encounterId={resolvedEncounterId}
                 encounterType={currentEnc?.encounter_type}
-                onSummaryLoaded={(sum) => setCurrentSummary(sum)}
+                onSummaryLoaded={setLoadedSummaryOverride}
               />
             </div>
           )}
 
-          {activeCategory === "physician_review" && selectedEncounterId && (
+          {activeCategory === "physician_review" && resolvedEncounterId && (
             <div className="space-y-6">
-              <PhysicianReviewQueue encounterId={selectedEncounterId} />
+              <PhysicianReviewQueue encounterId={resolvedEncounterId} />
               <AuditLog logs={auditLogs} />
             </div>
           )}
@@ -416,45 +364,45 @@ export const PatientDetailPage: React.FC = () => {
               categoryNotes={categoryNotes}
               generatingCatSummary={generatingCatSummary}
               patientMrn={patient.mrn}
-              selectedEncounterId={selectedEncounterId}
+              selectedEncounterId={resolvedEncounterId}
               currentEnc={currentEnc}
               medications={medications}
               onViewModeChange={setCategoryViewMode}
               onGenerateSummary={handleGenerateCategorySummary}
-              onRefreshWorkspace={() => loadWorkspace(selectedEncounterId)}
-              onSummaryLoaded={(sum) => setCurrentSummary(sum)}
+              onRefreshWorkspace={() => void refreshWorkspace()}
+              onSummaryLoaded={setLoadedSummaryOverride}
             />
           )}
         </main>
       </div>
 
-      {showConvertModal && selectedEncounterId && (
+      {showConvertModal && resolvedEncounterId && (
         <ConvertOpdToIpdModal
-          encounterId={selectedEncounterId}
+          encounterId={resolvedEncounterId}
           onClose={() => setShowConvertModal(false)}
           onConverted={async (newIpdId) => {
             setShowConvertModal(false);
             setSelectedEncounterId(newIpdId);
-            await loadWorkspace(newIpdId);
+            await refreshWorkspace();
           }}
         />
       )}
 
-      {showDischargeModal && selectedEncounterId && currentEnc && (
+      {showDischargeModal && resolvedEncounterId && currentEnc && (
         <CompleteOrDischargeModal
-          encounterId={selectedEncounterId}
+          encounterId={resolvedEncounterId}
           mode={currentEnc.encounter_mode}
           onClose={() => setShowDischargeModal(false)}
           onUpdated={async () => {
             setShowDischargeModal(false);
-            await loadWorkspace(selectedEncounterId);
+            await refreshWorkspace();
           }}
         />
       )}
 
-      {showNoteModal && selectedEncounterId && (
+      {showNoteModal && resolvedEncounterId && (
         <ClinicalNoteModal
-          encounterId={selectedEncounterId}
+          encounterId={resolvedEncounterId}
           amendTarget={amendNoteTarget}
           templates={noteTemplates}
           onClose={() => {
@@ -464,19 +412,19 @@ export const PatientDetailPage: React.FC = () => {
           onSaved={async () => {
             setShowNoteModal(false);
             setAmendNoteTarget(null);
-            await loadWorkspace(selectedEncounterId);
+            await refreshWorkspace();
           }}
         />
       )}
 
-      {showCareTeamModal && selectedEncounterId && (
+      {showCareTeamModal && resolvedEncounterId && (
         <CareTeamModal
-          encounterId={selectedEncounterId}
+          encounterId={resolvedEncounterId}
           members={careTeam}
           accounts={demoAccounts}
           onClose={() => setShowCareTeamModal(false)}
           onUpdated={async () => {
-            await loadWorkspace(selectedEncounterId);
+            await refreshWorkspace();
           }}
         />
       )}

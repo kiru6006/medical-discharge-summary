@@ -418,10 +418,10 @@ export interface AuditLog {
   entity_type: string;
   entity_id: number;
   description?: string | null;
-  before_state?: any;
-  after_state?: any;
+  before_state?: Record<string, unknown> | null;
+  after_state?: Record<string, unknown> | null;
   ip_address?: string | null;
-  extra_metadata?: any;
+  extra_metadata?: Record<string, unknown> | null;
 }
 
 export interface PaginatedResponse<T> {

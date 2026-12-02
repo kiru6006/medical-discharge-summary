@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Stethoscope, CheckCircle2, AlertTriangle, LogIn, Building2 } from "lucide-react";
 import { api } from "@/services/api";
 import { isStaticHostingDemo } from "@/services/staticDemoAdapter";
@@ -6,6 +7,7 @@ import { ClinicianProfile, DemoClinicianAccount } from "@/types";
 import { Badge } from "@/components/ui/badge";
 
 export const Header: React.FC = () => {
+  const queryClient = useQueryClient();
   const [backendStatus, setBackendStatus] = useState<"checking" | "connected" | "static_demo">("checking");
   const [clinician, setClinician] = useState<ClinicianProfile | null>(null);
   const [accounts, setAccounts] = useState<DemoClinicianAccount[]>([]);
@@ -38,7 +40,8 @@ export const Header: React.FC = () => {
     try {
       await api.loginClinician(username, "demo123");
       await refreshIdentity();
-      window.location.reload();
+      await queryClient.invalidateQueries();
+      window.dispatchEvent(new Event("cardio-auth-changed"));
     } finally {
       setSwitching(false);
     }
