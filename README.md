@@ -122,7 +122,7 @@ cardio-discharge-summary-ai-agent/
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/kiru6006/cardio-discharge-summary-ai-agent.git
+   git clone https://github.com/kiru6006/medical-discharge-summary.git
    cd cardio-discharge-summary-ai-agent
    ```
 
