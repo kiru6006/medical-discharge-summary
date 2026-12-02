@@ -5,31 +5,16 @@
  * Strictly uses synthetic fixtures stored in browser localStorage; never claims clinical security.
  */
 
+import {
+  StaticStoreLike,
+  extractDemoFactsFromText,
+  handleExtraStaticDemoRequest,
+  readUploadedFileText,
+} from "./staticDemoExtraHandlers";
+
 const STORAGE_KEY = "cardio_static_synthetic_demo_v3_2";
 
-interface StaticStore {
-  activeUsername: string;
-  clinicians: Array<{
-    id: number;
-    professional_uid: string;
-    username: string;
-    display_name: string;
-    organization_id: number;
-    organization_name: string;
-    department_name: string;
-    professional_role: string;
-    specialty: string;
-    access_all_org_patients: boolean;
-    is_researcher: boolean;
-    is_admin: boolean;
-    review_responsibilities: string[];
-  }>;
-  patients: Array<Record<string, any>>;
-  encounters: Array<Record<string, any>>;
-  facts: Array<Record<string, any>>;
-  notes: Array<Record<string, any>>;
-  imports: Array<Record<string, any>>;
-}
+type StaticStore = StaticStoreLike;
 
 const DEMO_NAMES = [
   ["Arjun Nair", 58, "Male", "O+"], ["Kavita Deshmukh", 64, "Female", "B+"],
@@ -196,13 +181,43 @@ function buildInitialStore(): StaticStore {
     }
   });
 
-  return { activeUsername: "dr.sharma", clinicians, patients, encounters, facts, notes: [], imports: [] };
+  return {
+    activeUsername: "dr.sharma",
+    clinicians,
+    patients,
+    encounters,
+    facts,
+    notes: [],
+    imports: [],
+    documents: [],
+    reviews: [],
+    summaries: [],
+    clinicalSummaries: [],
+    examinations: {},
+    assignments: [],
+    auditLogs: [],
+    experiments: [],
+  };
 }
 
 function loadStore(): StaticStore {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StaticStore>;
+      return {
+        ...buildInitialStore(),
+        ...parsed,
+        documents: parsed.documents || [],
+        reviews: parsed.reviews || [],
+        summaries: parsed.summaries || [],
+        clinicalSummaries: parsed.clinicalSummaries || [],
+        examinations: parsed.examinations || {},
+        assignments: parsed.assignments || [],
+        auditLogs: parsed.auditLogs || [],
+        experiments: parsed.experiments || [],
+      };
+    }
   } catch {
     // ignore storage errors
   }
@@ -552,7 +567,10 @@ export async function handleStaticDemoRequest<T>(url: string, options?: RequestI
     const opdId = Number(admitMatch[1]);
     const opd = store.encounters.find((e) => e.id === opdId);
     if (opd) {
-      opd.clinical_status_code = "COMPLETED";
+      if (["CONVERTED_TO_IPD", "COMPLETED", "CANCELLED"].includes(opd.clinical_status_code)) {
+        throw new Error(`OPD encounter in terminal status '${opd.clinical_status_code}' cannot be converted to IPD.`);
+      }
+      opd.clinical_status_code = "CONVERTED_TO_IPD";
       opd.status = "discharged";
       const ipd = {
         ...opd,
@@ -576,6 +594,9 @@ export async function handleStaticDemoRequest<T>(url: string, options?: RequestI
     const eId = Number(dischMatch[1]);
     const enc = store.encounters.find((e) => e.id === eId);
     if (enc) {
+      if (enc.clinical_status_code === "DISCHARGED") {
+        throw new Error("Invalid IPD transition from DISCHARGED to DISCHARGED");
+      }
       enc.status = "discharged";
       enc.clinical_status_code = "DISCHARGED";
       enc.discharge_date = new Date().toISOString().slice(0, 10);
@@ -584,15 +605,24 @@ export async function handleStaticDemoRequest<T>(url: string, options?: RequestI
     }
   }
 
+  // Extended handlers covering documents, clinical intel, reviews, summaries, labs, exam, imports & audit
+  const extra = handleExtraStaticDemoRequest<T>(
+    store,
+    saveStore,
+    currentClinician,
+    pathOnly,
+    method,
+    params,
+    body
+  );
+  if (extra.handled) {
+    return extra.result as T;
+  }
+
   // Safe empty fallbacks for auxiliary lists in static mode
   if (
-    pathOnly.endsWith("/documents") ||
-    pathOnly.endsWith("/clinical-documents") ||
     pathOnly.endsWith("/medications") ||
     pathOnly.endsWith("/timeline") ||
-    pathOnly.endsWith("/reviews") ||
-    pathOnly.endsWith("/clinical-summaries") ||
-    pathOnly.endsWith("/experiments") ||
     pathOnly === "/imports"
   ) {
     return [] as unknown as T;
@@ -604,4 +634,87 @@ export async function handleStaticDemoRequest<T>(url: string, options?: RequestI
   }
 
   return {} as T;
+}
+
+export async function handleStaticDemoUpload(
+  encounterId: number,
+  file: File,
+  opts?: {
+    document_type?: string;
+    clinical_department?: string;
+    author_name?: string;
+    professional_role?: string;
+    document_date?: string;
+    clinical_event_date?: string;
+    source_hospital?: string;
+    is_external?: boolean;
+  }
+): Promise<Record<string, any>> {
+  const store = loadStore();
+  const currentClinician =
+    store.clinicians.find((c) => c.username === store.activeUsername) || store.clinicians[0];
+  const enc = store.encounters.find((e) => e.id === encounterId);
+  const patientId = enc?.patient_id || 1;
+  const nowIso = new Date().toISOString();
+  const docId = Date.now() % 1000000;
+  const rawText = await readUploadedFileText(file);
+  const ext = (file.name.split(".").pop() || "txt").toLowerCase();
+
+  const extractedFacts = extractDemoFactsFromText(
+    rawText,
+    patientId,
+    encounterId,
+    docId,
+    file.name,
+    opts?.author_name || currentClinician.display_name,
+    opts?.professional_role || currentClinician.professional_role,
+    opts?.clinical_department || currentClinician.department_name
+  );
+
+  const doc = {
+    id: docId,
+    encounter_id: encounterId,
+    file_name: file.name,
+    file_path: `static-demo://${file.name}`,
+    file_type: ext,
+    file_size_bytes: file.size,
+    page_count: 1,
+    document_type: opts?.document_type || "clinical_note",
+    clinical_department: opts?.clinical_department || "cardiology",
+    author_name: opts?.author_name || currentClinician.display_name,
+    professional_role: opts?.professional_role || currentClinician.professional_role,
+    document_date: opts?.document_date || nowIso.slice(0, 10),
+    clinical_event_date: opts?.clinical_event_date || nowIso.slice(0, 10),
+    uploading_user: currentClinician.display_name,
+    processing_status: "READY_FOR_REVIEW",
+    review_status: "PENDING_REVIEW",
+    extraction_status: "completed",
+    extraction_method: "static_demo_parser",
+    extracted_char_count: rawText.length,
+    raw_text: rawText,
+    has_handwriting: false,
+    has_tables: false,
+    has_charts: false,
+    source_hospital: opts?.source_hospital || null,
+    source_hospital_name: opts?.source_hospital || "Apollo Heart Institute (Static Demo)",
+    is_external: Boolean(opts?.is_external),
+    is_duplicate_upload: false,
+    facts_count: extractedFacts.length,
+    created_at: nowIso,
+    jobs: [{ id: docId + 1, job_uid: `JOB-${docId}`, document_id: docId, stage: "EXTRACTED", status: "COMPLETED", retry_count: 0, started_at: nowIso, completed_at: nowIso }],
+  };
+
+  store.documents.unshift(doc);
+  store.facts.unshift(...extractedFacts);
+  store.auditLogs.unshift({
+    id: Date.now() % 1000000,
+    created_at: nowIso,
+    actor: currentClinician.display_name,
+    action: "upload",
+    entity_type: "document",
+    entity_id: docId,
+    description: `Uploaded ${file.name} (${extractedFacts.length} fact(s) extracted in static demo mode)`,
+  });
+  saveStore(store);
+  return doc;
 }

@@ -50,7 +50,11 @@ import {
   LongitudinalRecordResponse,
   CareTeamMember,
 } from "../types";
-import { isStaticHostingDemo, handleStaticDemoRequest } from "./staticDemoAdapter";
+import {
+  isStaticHostingDemo,
+  handleStaticDemoRequest,
+  handleStaticDemoUpload,
+} from "./staticDemoAdapter";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
@@ -215,6 +219,15 @@ export const api = {
     documentDate?: string,
     isExternal: boolean = false
   ) => {
+    if (isStaticHostingDemo()) {
+      return (await handleStaticDemoUpload(encounterId, file, {
+        document_type: documentType,
+        source_hospital: sourceHospital,
+        document_date: documentDate,
+        is_external: isExternal,
+      })) as DocumentItem;
+    }
+
     const formData = new FormData();
     formData.append("file", file);
     if (documentType) formData.append("document_type", documentType);
@@ -222,10 +235,38 @@ export const api = {
     if (documentDate) formData.append("document_date", documentDate);
     formData.append("is_external", String(isExternal));
 
-    const res = await fetch(`${BASE_URL}/encounters/${encounterId}/documents/upload`, {
-      method: "POST",
-      body: formData,
-    });
+    const token = getAuthToken();
+    let res: Response;
+    try {
+      res = await fetch(`${BASE_URL}/encounters/${encounterId}/documents/upload`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: formData,
+      });
+    } catch (netErr) {
+      if (!import.meta.env.VITE_API_BASE_URL) {
+        localStorage.setItem("cardio_force_static_demo", "true");
+        window.dispatchEvent(new Event("cardio-auth-changed"));
+        return (await handleStaticDemoUpload(encounterId, file, {
+          document_type: documentType,
+          source_hospital: sourceHospital,
+          document_date: documentDate,
+          is_external: isExternal,
+        })) as DocumentItem;
+      }
+      throw netErr;
+    }
+
+    if (res.status === 405 && !import.meta.env.VITE_API_BASE_URL) {
+      localStorage.setItem("cardio_force_static_demo", "true");
+      window.dispatchEvent(new Event("cardio-auth-changed"));
+      return (await handleStaticDemoUpload(encounterId, file, {
+        document_type: documentType,
+        source_hospital: sourceHospital,
+        document_date: documentDate,
+        is_external: isExternal,
+      })) as DocumentItem;
+    }
 
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
@@ -370,38 +411,30 @@ export const api = {
     if (opts?.clinical_event_date) fd.append("clinical_event_date", opts.clinical_event_date);
 
     if (isStaticHostingDemo()) {
-      return {
-        id: Date.now() % 100000,
-        encounter_id: encounterId,
-        file_name: file.name,
-        file_path: `static-demo://${file.name}`,
-        file_type: file.name.split(".").pop() || "txt",
-        file_size_bytes: file.size,
-        page_count: 1,
-        document_type: opts?.document_type || "clinical_note",
-        clinical_department: opts?.clinical_department || "cardiology",
-        author_name: opts?.author_name || "Demo Clinician",
-        professional_role: opts?.professional_role || "cardiologist",
-        processing_status: "READY_FOR_REVIEW",
-        review_status: "PENDING_REVIEW",
-        extraction_status: "completed",
-        has_handwriting: false,
-        has_tables: false,
-        has_charts: false,
-        is_external: false,
-        is_duplicate_upload: false,
-        facts_count: 1,
-        created_at: new Date().toISOString(),
-        jobs: [],
-      };
+      return (await handleStaticDemoUpload(encounterId, file, opts)) as ClinicalDocumentItem;
     }
 
     const token = getAuthToken();
-    const res = await fetch(`${BASE_URL}/encounters/${encounterId}/clinical-documents/upload`, {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      body: fd,
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${BASE_URL}/encounters/${encounterId}/clinical-documents/upload`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: fd,
+      });
+    } catch (netErr) {
+      if (!import.meta.env.VITE_API_BASE_URL) {
+        localStorage.setItem("cardio_force_static_demo", "true");
+        window.dispatchEvent(new Event("cardio-auth-changed"));
+        return (await handleStaticDemoUpload(encounterId, file, opts)) as ClinicalDocumentItem;
+      }
+      throw netErr;
+    }
+    if (res.status === 405 && !import.meta.env.VITE_API_BASE_URL) {
+      localStorage.setItem("cardio_force_static_demo", "true");
+      window.dispatchEvent(new Event("cardio-auth-changed"));
+      return (await handleStaticDemoUpload(encounterId, file, opts)) as ClinicalDocumentItem;
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
       throw new Error(err.detail || `Upload failed (${res.status})`);
