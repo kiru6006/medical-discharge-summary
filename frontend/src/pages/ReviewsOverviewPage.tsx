@@ -18,7 +18,7 @@ export const ReviewsOverviewPage: React.FC = () => {
     try {
       const [dash, dir] = await Promise.all([
         api.getPhysicianDashboard(),
-        api.getPhysicianDirectoryPatients({ scope: "PENDING_REVIEWS", pageSize: 50 }),
+        api.getPhysicianDirectoryPatients({ scope: "pending_review", pageSize: 50 }),
       ]);
       setDashboard(dash);
       setPatientsWithPending(dir.items);

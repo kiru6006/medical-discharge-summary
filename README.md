@@ -85,21 +85,24 @@ For a comprehensive guide covering each clinical flow, see the [Visual Use Case 
 cardio-discharge-summary-ai-agent/
 ├── backend/                  # FastAPI 0.111+ Application
 │   ├── agents/               # Clinical LangGraph / multi-agent extractors & prompts
-│   ├── alembic/              # Database migration versions
+│   ├── alembic/              # Database migration versions (head: 6b1c2d3e4f5a)
 │   ├── app/
-│   │   ├── models/           # SQLAlchemy 2.0 ORM data models
-│   │   ├── routes/           # REST API endpoints (patients, encounters, summaries)
-│   │   ├── schemas/          # Pydantic v2 validation schemas
-│   │   └── services/         # Business logic (summary, audit, extraction, guidelines)
-│   └── tests/                # Pytest test suite (13 test modules)
-├── frontend/                 # React 18 + Vite + TypeScript
+│   │   ├── clinical_workspace/    # HIS auth, IPD/OPD, notes, Patient 360°, demo seed
+│   │   ├── clinical_intelligence/ # Multiformat parsers, A–W extraction, physician review
+│   │   ├── verification/          # Claim extraction, evidence retrieval, benchmarks
+│   │   ├── imports/               # UCI Heart, Synthea, FHIR R4 provenance adapters
+│   │   ├── models/                # SQLAlchemy 2.0 ORM data models
+│   │   ├── routes/                # REST API endpoints
+│   │   └── services/              # Core summary, audit, extraction & guideline services
+│   └── tests/                # Pytest test suite (74 automated tests)
+├── frontend/                 # React 18.3.1 + Vite + TypeScript
 │   └── src/
-│       ├── components/       # Priority cards, editors, alerts bar, registration modal
-│       ├── pages/            # Patient detail, Encounter view, Dashboard
-│       └── services/         # Axios API clients and type definitions
-├── docs/                     # Full architecture, API, UI, and model specs
+│       ├── components/       # Patient 360°, clinical intelligence, priority cards, editors
+│       ├── pages/            # Physician dashboard, Patient 360°, registration, reviews, research
+│       └── services/         # API client + static GitHub Pages synthetic demo adapter
+├── docs/                     # 5-tier numbered pods (00–05), ADRs, screenshots & archive (see docs/README.md)
 ├── eval/                     # Clinical evaluation benchmarks & ground-truth validation
-└── scripts/                  # Development & production startup scripts
+└── scripts/                  # Dev/prod startup, demo seed & Playwright screenshot scripts
 ```
 
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Lucide Icons, Canvas Confetti.

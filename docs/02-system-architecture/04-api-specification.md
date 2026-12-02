@@ -422,3 +422,48 @@ GET /audit-logs
 GET /audit-logs/summary
   Response: System audit metrics (total actions, AI generations, doctor edits, approvals)
 ```
+
+
+---
+
+## 8. Clinical Document Intelligence & Physician Review (v3.1)
+
+Base path `/api/v1`.
+
+| Method & path | Purpose |
+|---|---|
+| `GET /clinical-config/metadata` | Roles, specialties, A–W categories |
+| `POST /encounters/{id}/clinical-documents/upload` | Multiformat upload (quarantines identity mismatches) |
+| `GET /encounters/{id}/clinical-documents` | List documents |
+| `GET /clinical-documents/{id}/pages`, `/file` | Pages and original file |
+| `POST /clinical-documents/{id}/retry-stage`, `/resolve-quarantine` | Pipeline recovery |
+| `GET /encounters/{id}/clinical-categories`, `/clinical-facts`, `/daily-records` | Extracted data views |
+| `POST /encounters/{id}/clinical-summaries/generate`, `GET .../clinical-summaries` | Scoped summaries |
+| `POST /reviews`, `POST /reviews/bulk`, `GET /encounters/{id}/reviews` | Physician review (bulk blocks high-risk/conflicting facts) |
+| `GET /encounters/{id}/reports/export` | Draft-watermarked report export |
+
+## 9. Factuality Verification & Research Benchmarks (v3.1)
+
+| Method & path | Purpose |
+|---|---|
+| `POST /summaries/{id}/verify`, `GET .../verification`, `GET .../claims` | Claim-level verification |
+| `GET /claims/{id}`, `GET /claims/{id}/evidence`, `POST /claims/{id}/review` | Claim detail and doctor review |
+| `GET/POST /experiments`, `GET /experiments/{id}`, `/metrics`, `/comparison` | Benchmark runs; `configuration_json.exclude_synthetic=true` drops `SYNTHETIC` patients |
+
+## 10. HIS, IPD/OPD, Notes, Patient 360° & Dataset Imports (v3.2)
+
+| Method & path | Status codes / notes |
+|---|---|
+| `GET /auth/demo-accounts`, `POST /auth/login`, `GET /physicians/me` | Bearer session |
+| `GET /physicians/me/dashboard` | Six live counters |
+| `GET /physicians/me/patients` | `scope` ∈ `all`, `my`, `active_ipd`, `opd`, `discharged`, `followup`, `pending_review` |
+| `GET /workspace/patients/check-duplicates` | Name/phone/MRN/DOB match |
+| `POST /workspace/patients/register` | `201`; `409 POTENTIAL_DUPLICATE_PATIENT` unless `confirm_not_duplicate`; or `existing_patient_mrn` for a new encounter |
+| `POST /workspace/patients/{ref}/encounters` | New OPD/IPD encounter |
+| `POST /encounters/{id}/admit` | `201 Created`; `409` if OPD already terminal |
+| `POST /encounters/{id}/discharge` | `200`; `409` if already `DISCHARGED` |
+| `POST /encounters/{id}/complete` | OPD sign-off; `409` if converted |
+| `GET/POST /encounters/{id}/assignments` | Care team |
+| `GET /workspace/note-templates`; `GET/POST /encounters/{id}/notes`; `POST /notes/{id}/amend` | Notes and versioned amendments |
+| `GET /workspace/patients/{ref}/overview`, `/categories`, `/search`, `/longitudinal` | Patient 360° (`403` if unauthorized) |
+| `GET /imports/catalog`, `GET /imports`, `POST /imports/validate`, `POST /imports` | Dry-run and execute dataset import |

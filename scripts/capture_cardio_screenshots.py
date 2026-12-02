@@ -3,7 +3,7 @@ import os
 from playwright.async_api import async_playwright
 
 BASE_URL = "http://localhost:5178"
-OUTPUT_DIR = "/Users/apple/projects/cardio-summary-agent/docs/screenshots"
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "screenshots")
 
 async def capture_all():
     os.makedirs(OUTPUT_DIR, exist_ok=True)

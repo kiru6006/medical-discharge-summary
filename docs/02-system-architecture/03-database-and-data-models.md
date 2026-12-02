@@ -631,3 +631,45 @@ class CategoryCompletenessResponse(BaseModel):
     categories: list[CategoryCompletenessItem]
     ready_to_generate: bool
 ```
+
+
+---
+
+## 8. Clinical Document Intelligence & Factuality Verification Models (v3.1)
+
+Alembic revision `5a9b3c4d5e6f`.
+
+| Model | Purpose |
+|---|---|
+| `DocumentPage` | Per-page text, OCR confidence, tables, category |
+| `ProcessingJob` | Pipeline stage status and retries per document |
+| `EvidenceSpan` | Page/offset/bbox pointer to the original text |
+| `ClinicalFact` | Extracted A–W fact; original value immutable |
+| `PhysicianReview` | Versioned physician decision/correction (Layer 4) |
+| `ClinicalReportSummary` | Generated scope summary with source fact ids |
+| `SummaryClaim` | Atomic claim extracted from a generated summary |
+| `ClaimEvidence` | Evidence retrieved independently for a claim |
+| `VerificationResult` | Multi-tier verdict, reasoning, temporal analysis |
+| `GoldStandardAnnotation` | Expert/perturbation ground truth |
+| `Experiment`, `ExperimentResult` | Reproducible verifier benchmark runs |
+
+## 9. HIS Workspace, IPD/OPD & Provenance Models (v3.2)
+
+Alembic revision `6b1c2d3e4f5a`.
+
+| Model | Purpose |
+|---|---|
+| `Organization`, `Department` | Tenant and clinical units |
+| `HealthcareProfessional` | Clinician identity, role, scope flags |
+| `PhysicianSession` | Server-side bearer session |
+| `CareTeamAssignment` | Encounter-level access grant |
+| `InpatientAdmission`, `OutpatientConsultation` | IPD/OPD sub-records of `Encounter` |
+| `ClinicalNoteEntry` | Manual note with versioned amendments |
+| `DatasetImportRecord` | Import audit: checksum, mappings, errors |
+
+`Patient` gains provenance (`data_source`, `external_source_id`, `external_dataset_name`) and background fields; `Encounter` gains `clinical_status_code`, `referring_encounter_id`, `reason_for_visit`, `chief_complaint`.
+
+**Immutability invariants**
+1. Raw documents and evidence spans are never modified after ingestion.
+2. Extracted `ClinicalFact` originals are never overwritten; corrections are new `PhysicianReview` rows.
+3. A finalized `ClinicalNoteEntry` is never edited; an amendment marks it `AMENDED` and inserts `version + 1` with `parent_note_id` and a mandatory reason.

@@ -191,7 +191,7 @@ def test_scenario_04_opd_to_ipd_conversion_preserves_original_opd(his_env):
             "initial_assessment": "Admit for urgent coronary angiography",
         },
     )
-    assert conv.status_code == 200, conv.text
+    assert conv.status_code == 201, conv.text
     c_body = conv.json()
     assert c_body["preserved_opd_encounter"]["id"] == opd_id
     assert c_body["preserved_opd_encounter"]["clinical_status_code"] == "CONVERTED_TO_IPD"

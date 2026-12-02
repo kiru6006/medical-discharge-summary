@@ -54,3 +54,11 @@ To measure and prevent LLM hallucinations, the system runs an automated evaluati
 | **Lab Value Numerical Exactness** | $100.0\%$ | **100.0%** | ✅ PASS |
 | **Zero-Hallucination Rate** | $\ge 95.0\%$ | **96.7%** | ✅ PASS |
 | **Evidence Citation Precision** | $\ge 90.0\%$ | **94.5%** | ✅ PASS |
+
+
+---
+
+## Clinical & HIS Test Evidence (v3.2)
+- Scenario catalogue (37 scenarios + regressions, 74 tests total): [06-clinical-and-his-test-scenarios.md](06-clinical-and-his-test-scenarios.md)
+- Capability and validation matrix: [07-implementation-status.md](07-implementation-status.md)
+- Grounding evaluation report: [eval/eval_report.md](../../eval/eval_report.md)

@@ -364,3 +364,19 @@ LLM receives: "Patient [P1], aged 62, male, presented with..."
 - All system prompts mandate: extract **ONLY** what is explicitly written in the provided text.
 - If data is absent, the LLM outputs `[NO DATA AVAILABLE — this information was not found in the uploaded documents]`.
 - Node 9 cross-verifies all factual assertions in the summary against extracted data. Summaries with $\ge 2$ ungrounded claims are rejected.
+
+
+---
+
+## 9. Bounded-Context Domain Modules (v3.1–v3.2)
+
+New capabilities live in package-by-feature modules under `backend/app/`, alongside the legacy `routes/ → services/ → repositories/` layering:
+
+| Package | Responsibility |
+|---|---|
+| `clinical_workspace/` | HIS registration, IPD/OPD, care team, notes, Patient 360°, demo seed, clinician auth |
+| `clinical_intelligence/` | Multiformat parsing, security checks, A–W fact extraction, physician review |
+| `verification/` | Claim extraction, evidence retrieval, factuality verification, research experiments |
+| `imports/` | Dataset adapters (UCI Heart, Synthea, FHIR) with provenance |
+
+Each package owns its models, schemas and service; HTTP routes stay in `app/routes/`. Rationale and trade-offs: see [ADR 0003](../adr/0003-modular-bounded-contexts.md). Demo-mode decisions: [ADR 0001](../adr/0001-static-demo-fallback-for-github-pages.md), [ADR 0002](../adr/0002-demo-clinician-session-auth.md).

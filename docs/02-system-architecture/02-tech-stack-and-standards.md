@@ -336,3 +336,18 @@ API Gateway → FastAPI containers (auto-scaled)
 + Dockerfile                       # Single container for prod
 + /scripts/build-prod.sh           # Build React → backend/static/
 ```
+
+
+---
+
+## v3.1–v3.2 Additions: Bounded Contexts, Static Demo Adapter & React Lock
+
+**Backend packages (`backend/app/`)**: `clinical_workspace/`, `clinical_intelligence/`, `verification/`, `imports/` (see system architecture §9).
+
+**Frontend additions (`frontend/src/`)**:
+- `components/clinical-intelligence/` — upload, extracted-info workspace, daily assessment, review queue, factuality view
+- `components/patient360/` — longitudinal trends panel, workspace modals
+- `services/staticDemoAdapter.ts` — browser-local synthetic fallback for static hosting (ADR 0001)
+- `recharts ^2.13.0` — dated numeric trend charts
+
+**React version lock**: React is pinned at `18.3.1`. It matches the peer ranges of `recharts ^2.13.0` and `@tanstack/react-table ^8.20.5`. Upgrading to React 19 requires bumping those libraries first and is tracked as future work.

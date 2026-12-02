@@ -137,7 +137,7 @@ def create_patient_encounter(
     return ClinicalWorkspaceService(db).create_encounter_for_patient(clinician, patient_ref, req)
 
 
-@router.post("/encounters/{encounter_id}/admit")
+@router.post("/encounters/{encounter_id}/admit", status_code=status.HTTP_201_CREATED)
 def convert_or_admit_encounter(
     encounter_id: int,
     req: ConvertOPDToIPDRequest,

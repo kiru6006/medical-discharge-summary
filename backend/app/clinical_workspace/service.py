@@ -538,7 +538,7 @@ class ClinicalWorkspaceService:
                 bed=req.bed,
                 initial_assessment=req.initial_assessment,
             )
-            encounter_dict = self.create_encounter_for_patient(clinician, patient.mrn, enc_req, allow_new_assignment=True)
+            encounter_dict = self.create_encounter_for_patient(clinician, patient.mrn, enc_req, allow_new_assignment=True, commit=False)
 
             # Record existing home medications if explicitly supplied during registration
             if req.existing_medications and encounter_dict:
@@ -592,6 +592,7 @@ class ClinicalWorkspaceService:
         patient_ref: str,
         req: CreateWorkspaceEncounterRequest,
         allow_new_assignment: bool = False,
+        commit: bool = True,
     ) -> Dict[str, Any]:
         patient = self._get_patient_by_ref(patient_ref)
         if not allow_new_assignment:
@@ -677,7 +678,10 @@ class ClinicalWorkspaceService:
             title=f"{'IPD Admission' if is_ipd else 'OPD Consultation'} Created",
             description=req.reason_for_visit or req.chief_complaint or req.department,
         ))
-        self.db.commit()
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
         self.db.refresh(enc)
         return self._serialize_encounter(enc)
 
@@ -697,6 +701,11 @@ class ClinicalWorkspaceService:
         assert_encounter_access(self.db, clinician, opd_enc)
         if opd_enc.encounter_type == "inpatient":
             raise HTTPException(status_code=400, detail="Encounter is already an inpatient admission.")
+        if (opd_enc.clinical_status_code or "") in {"CONVERTED_TO_IPD", "COMPLETED", "CANCELLED"}:
+            raise HTTPException(
+                status_code=409,
+                detail=f"OPD encounter in terminal status '{opd_enc.clinical_status_code}' cannot be converted to IPD.",
+            )
 
         now = _utcnow()
         opd_rec = self.db.query(OutpatientConsultation).filter_by(encounter_id=opd_enc.id).first()
@@ -807,8 +816,10 @@ class ClinicalWorkspaceService:
         d_date = req.discharge_date or date.today()
 
         curr_code = enc.clinical_status_code or "ADMITTED"
-        if curr_code in IPD_TRANSITIONS and "DISCHARGED" not in IPD_TRANSITIONS[curr_code] and curr_code != "DISCHARGED":
-            raise HTTPException(status_code=400, detail=f"Invalid IPD transition from {curr_code} to DISCHARGED")
+        if enc.encounter_type != "inpatient":
+            raise HTTPException(status_code=400, detail="Only inpatient encounters can be discharged.")
+        if "DISCHARGED" not in IPD_TRANSITIONS.get(curr_code, set()):
+            raise HTTPException(status_code=409, detail=f"Invalid IPD transition from {curr_code} to DISCHARGED")
 
         enc.discharge_date = d_date
         enc.status = "discharged"
@@ -848,7 +859,9 @@ class ClinicalWorkspaceService:
         if opd:
             curr = opd.visit_status or "REGISTERED"
             target = req.visit_status
-            if curr != target and curr in OPD_TRANSITIONS and target not in OPD_TRANSITIONS[curr]:
+            if curr == "CONVERTED_TO_IPD":
+                raise HTTPException(status_code=409, detail="OPD encounter already converted to IPD; it is read-only.")
+            if curr != target and target not in OPD_TRANSITIONS.get(curr, set()):
                 # Allow direct REGISTERED -> COMPLETED for single-step outpatient consult sign-off
                 if not (curr == "REGISTERED" and target == "COMPLETED"):
                     raise HTTPException(status_code=400, detail=f"Invalid OPD status transition {curr} -> {target}")
